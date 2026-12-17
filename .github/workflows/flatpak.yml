@@ -35,5 +35,5 @@ jobs:
           echo BEGIN_FORMAT
           tar czf - crates/ui/src | base64
           echo END_FORMAT
-          cargo clippy --locked -p local-llm --all-targets
+          cargo clippy --locked -p local-llm --all-targets -- -D warnings
           cargo test --locked -p local-llm
