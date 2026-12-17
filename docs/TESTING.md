@@ -1,0 +1,74 @@
+# Acceptance suite
+
+These are required tests to implement. No results are implied. Use small synthetic data, deterministic clocks, stub transports and fake workers for routine checks. Use the installed Flatpak for OS behavior. Never loosen the production permission set to make a test pass. Test harnesses and probes must stay out of release binaries.
+
+## Routine checks
+
+Once the Rust workspace and its offline dependencies exist, run in the prepared build environment.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --frozen -- -D warnings
+cargo test --workspace --frozen
+cargo tree --workspace --frozen -e features
+git diff --check
+```
+
+Keep a separate integration suite with real portal, graphics and permission checks. Track unavailable environments as blocked. Apply [build checks](BUILD.md) to both clean and incremental builds. Default CI should contact no inference, model or search provider.
+
+## Build and containment
+
+| ID | Exercise | Passing result |
+| --- | --- | --- |
+| B1 | Build with downloads disabled, inspect bundle, run with Wayland, repeat with X11 only | Exactly the three grants, Wayland works, X11-only fails clearly. No missing shared libraries or fallback display. |
+| B2 | Install, upgrade, launch offline, delete data, uninstall and reinstall in a disposable user profile | Migration is atomic. Existing models survive an ordinary upgrade. Explicit data removal leaves no recoverable app-managed history in the app store. |
+| B3 | Rebuild from clean staged sources, inspect flags, feature trees, native linkage, license notices, SBOM or dependency inventory | Same reviewed inputs. No remote fetches, unrelated GPU backend, unreviewed runtime or packaged secret. Investigate binary differences. |
+| S1 | Probe direct IPv4/IPv6 TCP, UDP, DNS, local IPC, proxy settings and alternate I/O from every offline role under normal Flatpak network sharing | No external or host-loopback traffic. Supervisor is sealed on all threads. Inference cannot connect even while a transfer runs. Only intended local IPC survives. |
+| S2 | Use synthetic sentinel files in home, app settings, history, sibling model and staging area. Test read, write and descriptor inheritance. Check GPU, Wayland and bus access by role. | Only the [matrix](ARCHITECTURE.md#process-boundaries) is available. Model read-only, siblings hidden. No helper can request another child. |
+| S3 | Revoke sharing with `flatpak run --unshare=network` and a persistent override in a disposable profile. Test missing portal, failed filter synchronization and rejected options. | Revoked permission leaves local inference functional. Missing required isolation fails closed before sensitive work. No host escape hatch. |
+| S4 | Inject invalid frames and role-confused messages, mismatched IDs, stalled readers, dead children, abrupt parent exit and duplicate launches | No replay, unauthorized grant, orphan, unbounded queue, zombie, silent fallback or second writer. |
+
+Use an independent host-side observer and controlled DNS/HTTP fixtures for negative traffic tests. Correlate process and sandbox IDs, including portal-spawned siblings. A trace of the launcher alone misses children. Test startup, local chat, idle, background, settings edits, cancellation, reconnection and shutdown. Verify both blocked attempts and zero unsolicited traffic. Do not log actual query strings or signed URLs.
+
+## Lifecycle and UI
+
+| ID | Exercise | Passing result |
+| --- | --- | --- |
+| L1 | Fake time at 0, 119.999, 120 and 121 seconds after idle focus loss | No early exit. Exactly one shutdown at 120. Duplicate loss events never postpone it. |
+| L2 | Refocus at 119, lose focus again, start a turn, switch models and deliver old timers and tokens | Timer cancels or restarts appropriately. Old IDs cannot alter new state. Return alone never reloads. |
+| L3 | Background while answering for 180 seconds, then finish. Repeat with Stop, query preview and an unrelated download | No interruption of active reply. Unload at 300 seconds in the first case. A preview or download alone never keeps inference resident. |
+| L4 | Test minimize, workspace change, visible unfocused window, no repaints, restore, suspend/resume and close on two Wayland compositors when available | One-shot deadline survives hidden rendering. Document fallback behavior. No busy polling or surprise reload. |
+| L5 | Stall native generation or shutdown, return mid-teardown, switch and delete | Bounded escalation, confirmed process exit before replacement, no lost chat or dangling file handles. |
+| U1 | Keyboard-only operation, resizing, long text, split UTF-8, empty installs, interrupted download, locked offline mode, corrupted settings | Responsive views, stable scrolling, actionable local errors, no accidental Send, download, search or history loss. |
+
+## Artifacts, search and inference
+
+| ID | Exercise | Passing result |
+| --- | --- | --- |
+| M1 | Validate all catalog entries and offline pointer fixtures. Mutate digest, revision, filename, duplicate ID and size. | Four valid distinct pins. Every malformed case rejected. No live discovery. |
+| M2 | Simulate disk full, symlink, traversal, replaced inode, concurrent installation and crash before or after rename | No writes outside the store. Existing good file preserved. Unverified file never reaches native code. |
+| M3 | Restart with saving off and on, delete a chat, inspect permissions and logs with synthetic markers | Only opted-in content persists. No KV cache, credentials, raw private logs or cross-chat context. |
+| N1 | Explicit tiny valid download followed by byte corruption, wrong length, truncated stream and overflow | Exact bytes and digest required. Bounded memory, no partial activation. |
+| N2 | Resume with valid 206, invalid Content-Range, changed validator, 200 and 416 | No accidental append, silent redownload or startup resume. |
+| N3 | Exercise unapproved redirects, downgrade, proxy injection, mixed DNS, rebinding, mapped addresses, TLS errors and excess hops | Only reviewed deliveries proceed. Every redirect is rechecked. No credential or signed URL leakage. |
+| N4 | Cancel or lock offline during resolution, transfer and hashing. Repeat under network denial. | Child exits, no further traffic or late activation. Previously installed models still work. |
+| I1 | Use authorized verified artifacts for all presets with networking revoked | Offline prompt, stream and Stop work with correct templates. No supplemental model downloads. |
+| I2 | Boundary-length prompts, cancellation during prefill, end tokens, thinking settings, malformed input and interrupted messages | Output and memory are bounded, valid text rendered, hidden reasoning excluded from history. |
+| I3 | Deliberately fail model load and crash a synthetic worker | UI survives, no native handles in UI, no automatic network jobs. |
+| G1 | Compare discovered devices, driver selection and real layer placement to activity during inference | GPU telemetry agrees with actual Vulkan work. CPU is correctly labeled. |
+| G2 | Inject limited or unknown memory, allocation failure and device loss | No duplicate resident model, retry loop, unsafe overcommit or silent context truncation. |
+| G3 | Compare deterministic short tasks on CPU and Vulkan | Correct formatting, stopping and coherent output. Do not require bit-identical floating-point results. |
+| W1 | Send ordinary chat, unapproved suggestion, edit after approval, then one explicit Lucy search | Zero traffic until approval. Exactly one POST with only approved q and fixed format. |
+| W2 | Test invalid HTTPS endpoints, private ranges, loopback exception, URL credentials, redirects and endpoint changes | Only approved destination used. No automatic endpoint rotation or follow-up fetch. |
+| W3 | Return hostile snippets, tool instructions, fake citations, tracking images, control characters or HTML | No execution, further request or rendered remote content. Citations come from vetted source IDs. |
+| W4 | Test timeout, 403, 429, HTML response, huge JSON, no results and offline search | Bounded failure, clear message, no fallback. Chat remains local. |
+
+## Performance and release
+
+**P1 — residency.** Measure the warm UI without a model, after load, during decoding and 30 seconds after the unload deadline. Use proportional and private memory across all roles, model mappings, live GPU contexts and actual device allocations. Do not add shared system and GPU counters twice. Repeat ten cycles and alternate Large and Fast. Pass only with zero idle worker processes, no retained model mapping or model GPU context, no progressive memory growth and the UI back near its warmed baseline. Treat idle filesystem page cache separately.
+
+**P2 — idle cost.** In a quiet session measure 60 seconds of foreground idle, background before timeout and background after timeout. Target less than 1% of one CPU core on average when idle and no continuous GPU dispatch, redraw loop, network polls or periodic model reload. Separate compositor activity from the app. Investigate a sustained increase over the model-free baseline.
+
+**P3 — inference cost.** Compare a release worker in its real sandbox with a controlled reference using the same engine, backend, context, thread count, prompt, seed and token count. Keep the same model resident for warm runs. Use at least five repetitions after warm-up. Record median prompt speed, decode rate, time to first token, peak memory and cancellation latency. Measure launch and first cold load separately. Investigate a reproducible warm throughput regression over 5%. These are engineering targets, not measured results.
+
+**R1 — release review.** Verify all rows, repeat the full no-network path after a clean restart and check all four artifact digests independently. Review file access, traffic, failure handling, license notices and artifact contents. Record an evidence reference for each group in [progress](../PROGRESS.md). Publish only sanitized summaries. Do not describe untested isolation or performance as complete.

@@ -1,0 +1,91 @@
+# Architecture and user experience
+
+## Process boundaries
+
+One installed Flatpak contains four Rust binaries. The UI and supervisor stay alive while the window is open. The others start only on demand. The operating system reclaims the engine's address space on exit, even if the native allocator retained pages. No background daemon, listening socket or local HTTP inference API.
+
+```mermaid
+flowchart TD
+    UI["Wayland UI · offline"] -->|User actions| S["Supervisor · direct sockets blocked"]
+    S -->|Status and text| UI
+    S -->|Prompt and verified model access| I["Inference · offline"]
+    I -->|Tokens and metrics| S
+    S -->|One approved job| N["Transfer helper · temporary"]
+    N -->|Bounded bytes or snippets| S
+    N -->|Download| H["Hugging Face"]
+    N -->|Search| X["One SearXNG endpoint"]
+    S --> D[("Private app storage")]
+```
+
+| Role | Lifespan | Permitted access | Must lack |
+| --- | --- | --- | --- |
+| Supervisor | App session | Private storage, preconnected filtered Flatpak portal, pipes | Direct internet sockets after bootstrap, inference and HTTP libraries |
+| UI | App session | Wayland, DRI, supervisor pipes | Network, session bus, model files, online helper handles |
+| Inference | One loaded model | One verified read-only GGUF, bounded pipes, DRI only for Vulkan | Network, Wayland, bus, history directory, other models |
+| Transfer | One approval | Network if granted, narrow input/output pipes | UI, GPU, bus, application files, model memory, chat transcript |
+
+The supervisor is trusted. It sees user actions, prompts and returned bytes in transit. Its outer Flatpak has the three grants. It must enforce process separation and never interpret chat text as control messages. See [security requirements](../SECURITY.md) for the precise limits of this design.
+
+### Suggested workspace
+
+| Path to create | Responsibility |
+| --- | --- |
+| `crates/core` | Pure state, bounded data types, protocol, model IDs and tests |
+| `crates/supervisor` | Entry point, portal, process ownership, storage, timer, network authorization |
+| `crates/ui` | eframe/egui views, input, focus and rendering |
+| `crates/inference` | Token loop, templates, worker lifecycle, CPU/Vulkan selection |
+| `crates/engine-sys` | Pinned C ABI bindings and safe ownership boundary |
+| `crates/transfer` | One-purpose HTTPS download or approved search |
+| `packaging/` | Flatpak manifest, desktop files, icons and offline sources |
+| `tests/` | Small fixtures, installed probes and release checks |
+
+Build distinct binaries to keep HTTP out of inference and native model parsing out of the UI. Share protocol types, not ambient handles. Do not run a second app session against the same writable store.
+
+### Launch sequence
+
+1. Enter through the supervisor. Close stray descriptors, deny direct internet access immediately and establish only the filtered Flatpak portal connection. Complete the [seal](../SECURITY.md#supervisor-and-child-isolation) before accepting commands. Read local capability metadata without a connection test.
+2. Subscribe to portal exits before starting children. Select hard-coded app binaries and a fixed child profile. Provide only required anonymous pipes and explicit read-only file exposure. Use a clean environment, standard runtime GPU/Wayland discovery and the same installed app version.
+3. Start the offline UI first. It receives a sanitized settings snapshot and the four installation states. No engine, DNS query, provider probe or automatic resume. The user can always decline a search and continue locally. The supervisor waits on events and at most one model idle deadline.
+4. Spawn the worker on Load or Send. Keep native library state inside it. A CPU retry requires the old worker to exit first. On close, revoke any transfer, stop the engine, handle outstanding file writes and acknowledge child exits. Use the portal lifetime watch as a backup.
+
+## Wire contract
+
+Use separate anonymous pipes for each direction and role. Never pass an endpoint that lets inference write to the UI command channel or to the transfer helper. A single supervisor state owner serializes decisions. Dedicated bounded readers can drain pipes while the UI is hidden. Disk writes and hashing must not block cancellation or timers.
+
+- Use a fixed protocol version, monotonically increasing job IDs and worker generations. Start with a four-byte length in network order, followed by a strict UTF-8 JSON message. Reject unknown fields, wrong-direction types, mismatched IDs and oversized frames before allocation. Cap control frames at 64 KiB, prompt frames at 256 KiB and token chunks at 8 KiB. Bound aggregate transcript and queued bytes too.
+- Put binary downloads on a separate one-way byte pipe, with fixed-size chunks and an exact remaining-byte ceiling. No weights in JSON. Coalesce stream updates, keep the committed text in one bounded owner and send the UI a fresh snapshot after resume. Never drop stop, cancellation or exit events.
+- Treat the sender's pipe as identity. The UI may request model selection, generation, stop, unload, deletion, settings or a reviewed network operation. The engine may report only readiness, metrics, text, query proposals, completion or failure. The transfer helper may report only its job status and bounded data. No message accepts command strings, arbitrary paths or executable templates.
+- Render returned text as inert text. Never deserialize assistant text as a UI action. On transport loss, invalid frames, impossible transitions or worker crash, invalidate that generation, stop the child, clean up and display a concise local error. Never retry web access implicitly.
+
+## Idle unload
+
+The **120-second rule applies to every preset**, including Large. Continuous running means an active reply can finish and a foreground model may stay warm. It never exempts idle background models. A selected preset, chat draft or download alone does not count as inference work.
+
+| Event | State and effect |
+| --- | --- |
+| Start or restore without a model | Stay unloaded. Restore chat and selection only. |
+| Explicit Load or Send | Invalidate a stale deadline. Load if needed, then run the requested work. |
+| Background while ready and idle | Arm a single deadline for now + 120 seconds. Repeated background events keep the original deadline. |
+| Background while loading, generating or processing a search turn | Allow the work to finish or be stopped. Arm only once idle. An unconfirmed query preview is idle. |
+| Focus returns before expiry | Cancel the deadline. No new inference or network operation. |
+| Deadline fires | Recheck background, idle, generation and timer ID. Send shutdown once. Ignore stale events. |
+| Return while unloading | Finish teardown. A new explicit request may wait until the old process exits. |
+| Stop | Cancel the active turn and its search. Keep a usable idle model if safe. Restart the timer if still in the background. |
+| Unload now, switch, delete or quit | Cancel relevant work, invalidate results and terminate the old worker before reuse or deletion. |
+
+Use a monotonic one-shot wait in the supervisor, independent of UI repaints. Count 120 seconds from the later of entering background and becoming idle. Prefer a suspend-aware monotonic clock such as Linux `CLOCK_BOOTTIME` with a matching timer. Re-evaluate on wake. Never use wall-clock timestamps or a polling loop. A token, repaint, download update or spurious focus-loss event cannot keep the model alive.
+
+**Wayland limitation.** [xdg-shell](https://wayland.app/protocols/xdg-shell#xdg_toplevel:request:set_minimized) offers a request to minimize without reliable minimized-state feedback. [winit](https://docs.rs/winit/latest/winit/window/struct.Window.html#method.is_minimized) returns `None` on Wayland. Record the app's minimize action, use reliable hidden signals when available and otherwise treat root-window keyboard focus loss as background. Unknown focus at startup alone is insufficient. A positive focus/return event clears the fallback. Keep panels inside one window. A visible unfocused window can therefore unload too.
+
+Start with [eframe's logic hook](https://docs.rs/eframe/latest/eframe/trait.App.html#method.logic) and input events. Test focus delivery with rendering suspended. If eframe suppresses necessary events, use a narrow native event adapter around egui-winit and egui_glow. Do not wake every frame, poll the compositor or add a window-manager permission. Document any compositor with no usable event.
+
+**Teardown.** Cooperatively stop at safe token/batch boundaries. Free the sampler, context, model, backend and file handles in ownership order and exit. After a two-second grace period use portal `SpawnSignal` for the tracked job, escalate after one more second if needed and await `SpawnExited`. Never signal a raw host PID. If teardown is unconfirmed, report a blocked state and refuse a second worker. Remove all parent-side model handles and discard stale tokens. GPU driver cleanup may lag. Reclaimable filesystem cache can persist.
+
+## UI contract
+
+- **Chat** — model picker, clear local/search state, message list, editable draft, Send, Stop, Unload now, New and Delete chat. Show loading, streaming, background unload and failure states. Keep scroll position when reading older messages. Enter sends and Shift+Enter inserts a newline. Show tokens/s and actual backend only when known.
+- **Models** — four cards with publisher, quantizer, size, purpose, local state and Download, Cancel, Resume, Load, Unload or Delete as appropriate. Confirm deletion and show verification separately from transfer. Never show a partial as installed.
+- **Settings** — context and output bounds, temperature, CPU threads, automatic GPU fit or CPU, thinking where supported, local history preference, network lock and SearXNG endpoint. Show the background rule and active restrictions. Resetting settings cannot start a transfer.
+- Keep a visible destination and cancel action during each transfer. Show “Local only” when locked. Render citations from a trusted source table as selectable URL text. No remote previews or automatic browser launches. Keep errors actionable without logging private material.
+
+Store models under `$XDG_DATA_HOME/models`, optional local transcripts under `$XDG_DATA_HOME/chats` and preferences under `$XDG_CONFIG_HOME` in the supervisor. Default to session-only chat, with explicit opt-in for saving. Use generated IDs, owner-only permissions, bounded versioned files and atomic replacement. Never persist KV caches, signed URLs, approved jobs or chain-of-thought. A new chat clears inference context. History and model deletion are separate actions.

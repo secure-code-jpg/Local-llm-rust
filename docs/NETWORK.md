@@ -1,0 +1,64 @@
+# Network policy and SearXNG
+
+## Two permitted actions
+
+The default is no traffic. No analytics, crash uploads, connectivity probes, automatic retries, update checks, version lookups, fonts, remote images, model discovery or implicit searches. Reading or saving the endpoint performs zero network operations. Network availability comes from local policy and [Flatpak metadata](https://docs.flatpak.org/en/latest/flatpak-command-reference.html), never a ping.
+
+| User action | Helper receives | Permitted traffic | End of grant |
+| --- | --- | --- | --- |
+| Download or Resume on one model | Catalog ID, approved offset and transfer ID | One HTTPS artifact transfer and validated delivery redirects | Last byte, failure, timeout or cancellation |
+| Confirm Web search in a Lucy turn | Exact displayed query, selected endpoint and request ID | One POST to its exact `/search` endpoint | Bounded response, failure, timeout or cancellation |
+
+DNS and TLS are allowed solely as needed for that active job. No network job is created on model text alone. A grant is a one-use entry in supervisor memory bound to kind, ID, payload, destination and the current policy generation. Consume it before spawning. Revoke it when editing, switching relevant turns, cancelling, locking offline or closing. Do not queue a future network operation. Never persist grants. Only one helper may exist at a time.
+
+Use the [isolated transfer profile](../SECURITY.md). No portal or app data access inside the helper. Stop the child on completion, error or lost parent. Cancel closes the pipes and terminates the child, even during DNS or a blocking read. Do not report a completed cancellation until its exit is confirmed. Drop late results. Fail closed on loss of supervision.
+
+## SearXNG setup
+
+Include **Settings → Web search → SearXNG endpoint**. Search starts disabled. Provide a local preset of `http://127.0.0.1:8888/search`, explicitly selected by the user, and an editable HTTPS alternative. The local preset requires a separately running SearXNG instance. Do not bundle, start, auto-discover or probe a server. Never silently switch to a public provider.
+
+For a local deployment, bind the service to loopback only. The official [container example](https://docs.searxng.org/admin/installation-docker.html) uses port 8888. Narrow its host mapping to `127.0.0.1:8888:8080` if applicable. Merge the following into the server's existing `settings.yml` under its single `search` key and restart the service.
+
+```yaml
+search:
+  formats:
+    - html
+    - json
+```
+
+[The Search API](https://docs.searxng.org/dev/search_api.html) supports form POST and JSON. Many public instances disable JSON and return 403. Use an instance the user trusts and is authorized to query. A local server can still pass the query to external engines. Even local search requires Flatpak network sharing to reach the host loopback service.
+
+### Search flow
+
+1. The user selects Lucy and Web search for this turn. Local chat remains the default for every new turn. If Lucy is absent, offer navigation to Models. Never download it from a chat action.
+2. Lucy may propose one short query from the current user question in a fresh context. Use a constrained string or the user's own edit. Exclude prior chat, private prompts, local paths, settings, identifiers and hidden model state. Show the exact final query and canonical endpoint together. Warn that the provider sees it. Cancel means no DNS and no POST.
+3. Only an explicit **Search once** click grants access. Reject empty input, controls and queries over 512 UTF-8 bytes. Reject SearXNG engine overrides, external bangs and URL-fetch syntax in this first release. Confirm the edited query again if either it or the endpoint changes. Do not silently rewrite after approval.
+4. Send form-encoded `q` and `format=json` only. Use a real form encoder. Disable redirects, proxy inheritance, cookies, authorization, referrers, compression and retry. Set a 5-second connection limit and 15-second overall deadline. Cap received data at 512 KiB including a streaming check when the length is unknown.
+5. Accept only successful JSON results. Select at most five distinct safe HTTP(S) source URLs and bounded plain-text titles and snippets. Strip markup and control characters, discard malformed entries and never request result URLs, thumbnails or favicons. Never render source HTML. Cap the combined snippets to the available prompt budget.
+6. Terminate the helper. Give the local worker numbered excerpts clearly marked as untrusted evidence. Ask for a short answer using those excerpts only. Map valid citation numbers to the original results in the UI. Discard made-up IDs. Show an insufficient-evidence message when needed. Never claim the app read a full page.
+7. On 403 explain how to enable JSON. On 429, malformed data, timeouts, network denial or zero results, explain the failure locally. Further searches require a new approval. No HTML scraping or fallback provider.
+
+## Model downloads
+
+The supervisor accepts only IDs from [the embedded catalog](../catalog/models.json). Construct the initial URL solely from that entry using `https://huggingface.co/{repository}/resolve/{revision}/{filename}`. Use the full 40-character commit ID. Do not call a catalog API, use `main`, accept arbitrary download URLs or upload client data.
+
+- Use GET with identity encoding. Permit at most four manually validated HTTPS redirects. Start from the exact Hub origin. A [separate delivery host](https://huggingface.co/docs/hub/en/models-downloading) may be necessary. During integration record only exact delivery hostnames required by the four verified flows, for example `us.aws.cdn.hf.co` if observed. Pin the reviewed list at build time. No wildcard suffixes. Reject unknown destinations and never print signed queries. Test any new origin before including it.
+- Set bounded DNS, connection, idle-read and overall transfer deadlines. Initial policy is 10 seconds to connect, 60 seconds without data and a 2-hour total per attempt. Show progress and permit explicit resume on failure. The supervisor enforces timeouts independently of the HTTP library.
+- Check free disk and remaining length. The supervisor writes a private same-filesystem `.part` through a fixed-size buffer. Require the expected status and exact final byte count. Resume only on explicit request for the same catalog digest. Rehash the existing prefix and require a matching 206 and Content-Range. A full 200 response must never be appended. Reject inconsistent validators or offsets and offer restart.
+- Hash outside the network process. Stop the helper at transfer end. Verify full SHA-256 and length, sync and atomically publish only on success. Remove corrupt partials, keep a validated previous installation on failure and never resume at startup. Do not activate downloaded code.
+
+## Destination validation
+
+Use one canonical parser and the same validated endpoint for display and transport. Reject credentials, fragments, ambiguous hosts, unexpected ports and endpoint query strings. For remote search accept only an explicit HTTPS DNS origin on port 443 with path `/search`. Allow no local or private remote targets. The sole HTTP exception is the exact numeric local preset, selected deliberately with no redirects or DNS. Do not accept arbitrary local ports. The user must trust the service bound to that port.
+
+Resolve only inside an approved helper. Check all candidate addresses on every hop, including IPv4-mapped IPv6. Reject private, loopback, link-local, multicast, unspecified, reserved, metadata and other non-global destinations outside the exact preset. Connect only to validated results without a second uncontrolled resolution. Retain the original hostname for SNI, certificate and Host verification. Use strict TLS and no environment proxy. Maintain tests for address parsing, mixed results and rebinding. Restrict signed parameters to the approved HTTPS delivery flow.
+
+## Enforcing offline mode
+
+An in-app offline lock cancels live transfers and rejects new approvals. It never changes Flatpak permissions. Treat a missing or uncertain OS grant as disabled. For an independent OS block, fully quit, apply the following to the proposed application ID and relaunch.
+
+```sh
+flatpak override --user --unshare=network io.github.secure_code_jpg.LocalLlm
+```
+
+Re-enable only through a deliberate user change to the network permission and restart. Do not reset unrelated overrides. The offline path must pass without DNS, a local search server or a network-dependent startup check.

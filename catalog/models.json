@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "default_model": "medium",
+  "models": [
+    {
+      "id": "fast",
+      "repository": "unsloth/Qwen3.5-0.8B-GGUF",
+      "revision": "ed4bdcdbcce9f095bb49e8759176c64e45fa294b",
+      "filename": "Qwen3.5-0.8B-Q4_K_M.gguf",
+      "bytes": 532517120,
+      "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+      "name": "Qwen3.5-0.8B",
+      "upstream": "Qwen/Qwen3.5-0.8B",
+      "quantization": "Q4_K_M",
+      "defaults": {
+        "context_tokens": 2048,
+        "max_new_tokens": 512,
+        "thinking": "off"
+      }
+    },
+    {
+      "id": "search",
+      "repository": "mradermacher/Lucy-GGUF",
+      "revision": "179aa49f70c3610a826e107c30d39b588a13bc9a",
+      "filename": "Lucy.Q4_K_M.gguf",
+      "bytes": 1107409312,
+      "sha256": "32ba6f8584efd584837993c4de9763947d821ab37eacb211a99638b412d557c6",
+      "name": "Lucy 1.7B",
+      "upstream": "Menlo/Lucy",
+      "quantization": "Q4_K_M",
+      "defaults": {
+        "context_tokens": 4096,
+        "max_new_tokens": 1024,
+        "thinking": "model_default"
+      }
+    },
+    {
+      "id": "medium",
+      "repository": "unsloth/Qwen3.5-4B-GGUF",
+      "revision": "720bb031aae5488eae5d6a78768e6d826662b2ae",
+      "filename": "Qwen3.5-4B-Q4_K_M.gguf",
+      "bytes": 2740937888,
+      "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+      "name": "Qwen3.5-4B",
+      "upstream": "Qwen/Qwen3.5-4B",
+      "quantization": "Q4_K_M",
+      "defaults": {
+        "context_tokens": 8192,
+        "max_new_tokens": 2048,
+        "thinking": "off"
+      }
+    },
+    {
+      "id": "large",
+      "repository": "unsloth/Qwen3.5-9B-GGUF",
+      "revision": "99a1b2185534379e6e8b5ec869da25d3e7b3f73c",
+      "filename": "Qwen3.5-9B-Q4_K_M.gguf",
+      "bytes": 5680522464,
+      "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+      "name": "Qwen3.5-9B",
+      "upstream": "Qwen/Qwen3.5-9B",
+      "quantization": "Q4_K_M",
+      "defaults": {
+        "context_tokens": 8192,
+        "max_new_tokens": 4096,
+        "thinking": "on"
+      }
+    }
+  ]
+}
