@@ -21,7 +21,8 @@ modules:
     build-commands:
       - rustc --version
       - cargo build --frozen --release --workspace
-      - install -Dm755 target/release/local-llm /app/bin/local-llm
+      - install -Dm755 target/release/supervisor /app/bin/local-llm
+      - install -Dm755 target/release/local-llm /app/bin/local-llm-ui
       - install -Dm644 -t /app/share/applications io.github.secure_code_jpg.LocalLlm.desktop
       - install -Dm644 -t /app/share/metainfo io.github.secure_code_jpg.LocalLlm.metainfo.xml
       - install -Dm644 -t /app/share/icons/hicolor/scalable/apps io.github.secure_code_jpg.LocalLlm.svg

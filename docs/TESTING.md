@@ -15,6 +15,20 @@ git diff --check
 
 Keep a separate integration suite with real portal, graphics and permission checks. Track unavailable environments as blocked. Apply [build checks](BUILD.md) to both clean and incremental builds. Default CI should contact no inference, model or search provider.
 
+## Installed isolation checks
+
+Use a fresh disposable account on Linux with a session bus, Wayland and the staged build inputs. Start the bus with the compositor environment available to activated services. The [CI workflow](../.github/workflows/flatpak.yml) shows the Weston setup. Run the following from the repository root after preparation.
+
+```sh
+packaging/check.sh
+cargo --config packaging/config.toml build --frozen -p supervisor --features proof
+packaging/proof.sh target/debug/supervisor
+```
+
+The test build uses a separate `io.github.secure_code_jpg.LocalLlm.Proof` installation with the same three grants. It uses synthetic files, one local TCP listener on 127.0.0.1 port 38567 and a temporary user override scoped to the proof ID. The driver refuses an existing override. Discard the test account afterward.
+
+The installed checks exercise the real Flatpak portal, not a mock. They test the UI and worker profiles with dummy binaries. The B1 test separately runs the release UI. A headless run can verify the DRI grant and deny display access to a GPU worker. Validate device access, driver behavior and actual offload on hardware before enabling Vulkan. No external DNS query, prompt, model or search provider is involved.
+
 ## Build and containment
 
 | ID | Exercise | Passing result |

@@ -1,6 +1,6 @@
 # Build and packaging specification
 
-Step 01 builds a welcome window. Inference and transfer dependencies are reserved for later steps. Keep generated artifacts and model weights outside Git.
+The preview runs its welcome window as an offline child of a restricted supervisor. Inference and transfer dependencies are reserved for later steps. Keep generated artifacts and model weights outside Git.
 
 ## Version baseline
 
@@ -26,7 +26,9 @@ Prefer the smallest feature set. No async service runtime, browser, GPU monitori
 
 ## Build the preview
 
-Use a clean Linux checkout with Git, rustup, pkg-config, Wayland and xkbcommon development files, Flatpak, flatpak-builder, desktop-file-utils, elfutils, the SVG loader (librsvg2-common on Ubuntu), AppStream and Python 3. The [workflow](../.github/workflows/flatpak.yml) lists the Ubuntu packages. CI uses Weston for an isolated headless Wayland session.
+Use Flatpak 1.18.6 with spawn portal v8 and a working filtered session bus. Older portals are refused. In particular, 1.14.6 clears the launcher's environment before resolving the Wayland socket, even when the child has the display grant. CI builds the SHA-256-checked reference Flatpak under the runner's temporary directory. This is a host test prerequisite and adds no component to the app.
+
+Use a clean Linux checkout with Git, rustup, pkg-config, Wayland and xkbcommon development files, Flatpak, flatpak-builder, desktop-file-utils, elfutils, GLib and libseccomp development files, the SVG loader (librsvg2-common on Ubuntu), AppStream and Python 3. The [workflow](../.github/workflows/flatpak.yml) lists the Ubuntu packages. CI uses Weston for an isolated headless Wayland session.
 
 ### Connected preparation
 
@@ -62,9 +64,11 @@ After closing the app, run `python3 packaging/verify.py` in a disposable Wayland
 
 The UI uses eframe 0.38.1 (MIT OR Apache-2.0), which supplies the window, egui and OpenGL rendering. Default features are off. Only `wayland`, `glow` and `default_fonts` are enabled. The check script rejects X11 and wgpu in the active Linux dependency tree. Cargo also locks packages for inactive features and other targets.
 
-The Step 05 supervisor storage library builds separately. It uses the versions above of serde (derive) and serde_json for strict catalog and state records, sha2 without default features for streaming SHA-256, and rustix (std, fs, process, rand) for Linux directory-relative operations, owner checks, read-only mount checks and OS-generated chat IDs. All offer MIT or Apache-2.0. Tests alone use tempfile 3.27.0 (MIT or Apache-2.0, default features off) for disposable roots. The Flatpak build stages the catalog, including the small pointer fixtures. It installs only the preview executable and its existing assets.
+The supervisor uses gio 0.22.11 (MIT) for the filtered D-Bus connection and Unix file descriptors. The shared Linux adapter uses libseccomp 0.4.0 (Apache-2.0 OR MIT) and libc 0.2.191 (Apache-2.0 OR MIT) for filters, descriptor checks and syscall probes. The 26.08 SDK includes GLib 2.88.3 and libseccomp 2.6.2. No separate daemon, network client or inference library is built.
 
-The app ID is `io.github.secure_code_jpg.LocalLlm`. The complete runtime grants are `--socket=wayland`, `--device=dri` and `--share=network`. Revoke network access for preview runs as above. The [isolation design](../SECURITY.md) requires separate work before adding network or inference features.
+The app ID is `io.github.secure_code_jpg.LocalLlm`. The complete runtime grants are `--socket=wayland`, `--device=dri` and `--share=network`. The release build installs only the supervisor and UI. The `proof` feature is reserved for a [disposable test installation](TESTING.md#installed-isolation-checks). Never include it in a distributed build.
+
+The Step 05 supervisor storage library builds separately. It uses the versions above of serde (derive) and serde_json for strict catalog and state records, sha2 without default features for streaming SHA-256, and rustix (std, fs, process, rand) for Linux directory-relative operations, owner checks, read-only mount checks and OS-generated chat IDs. All offer MIT or Apache-2.0. Tests alone use tempfile 3.27.0 (MIT or Apache-2.0, default features off) for disposable roots. The Flatpak build stages the catalog, including the small pointer fixtures.
 
 The separate core library uses serde 1.0.230 with derive and serde_json 1.0.157 (both MIT OR Apache-2.0) for bounded typed frames. The new transitive pins are itoa 1.0.19 (MIT OR Apache-2.0) and zmij 1.0.23 (MIT). The Flatpak stages the crate so Cargo can resolve the workspace offline. The welcome screen has no dependency on it.
 

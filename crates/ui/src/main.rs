@@ -20,6 +20,11 @@ fn check_session(in_flatpak: bool, display: Option<&OsStr>) -> Result<(), &'stat
 }
 
 fn main() -> ExitCode {
+    let role = sandbox::Role::Ui;
+    if let Err(reason) = sandbox::enter(role).and_then(|()| sandbox::context(role)) {
+        eprintln!("Window isolation failed. {reason}");
+        return ExitCode::FAILURE;
+    }
     if let Err(message) = check_session(
         Path::new("/.flatpak-info").is_file(),
         env::var_os("WAYLAND_DISPLAY").as_deref(),

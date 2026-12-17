@@ -2,9 +2,9 @@
 
 A small, local chat client for Linux, planned with Codex. The design uses Rust and egui on Wayland, with llama.cpp for inference and Vulkan for GPU acceleration. Flatpak is the only distribution target.
 
-**Step 01 preview.** The Flatpak opens a static welcome window on Wayland. Chat, inference, downloads, search and automatic unload are still planned. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
+**Step 02 preview.** A restricted supervisor opens the static welcome window in a separate offline Flatpak sandbox. Use Flatpak 1.18.6 with the v8 spawn portal. Chat, inference, downloads, search and automatic unload are still planned. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
 
-Run the installed preview offline with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm`. The app makes no network requests. Its default Flatpak grant still allows network access until the isolation work in step 02.
+Run the installed preview offline with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm`. The preview makes no network requests. If isolation is unavailable, startup fails.
 
 ## How it should work
 
@@ -34,7 +34,7 @@ One model in memory at a time. Sizes are rounded disk downloads, not memory requ
 | `--device=dri` | Render the UI and accelerate inference |
 | `--share=network` | Explicit model downloads and individual approved searches |
 
-Flatpak grants network access for the app as a whole. The design adds separate offline sandboxes for the UI and inference, a restricted supervisor and short-lived network helpers. These controls still need to pass the [isolation tests](docs/TESTING.md). No analytics, remote inference, background updates or listening server.
+Flatpak grants network access for the app as a whole. The supervisor seals its socket access before launching the offline UI. Only a separate [test installation](docs/TESTING.md#installed-isolation-checks) contains dummy inference and transfer workers. No analytics, remote inference, background updates or listening server.
 
 Once downloads are implemented, the goal is to keep local chat available after you revoke network access in Flatpak and restart the app. [SearXNG setup and offline controls](docs/NETWORK.md) · [Security boundaries and reporting](SECURITY.md)
 

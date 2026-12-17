@@ -55,7 +55,7 @@ Resolve only inside an approved helper. Check all candidate addresses on every h
 
 ## Enforcing offline mode
 
-An in-app offline lock cancels live transfers and rejects new approvals. It never changes Flatpak permissions. Treat a missing or uncertain OS grant as disabled. For an independent OS block, fully quit, apply the following to the proposed application ID and relaunch.
+An in-app offline lock cancels live transfers and rejects new approvals. It never changes Flatpak permissions. Treat a missing or uncertain OS grant as disabled. For an independent OS block, fully quit, apply the following override and relaunch.
 
 ```sh
 flatpak override --user --unshare=network io.github.secure_code_jpg.LocalLlm

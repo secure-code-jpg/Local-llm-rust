@@ -1,13 +1,13 @@
 # Progress
 
-**2 of 12 steps verified.** Step 03 is verified in isolation. Step 05 has offline fixture coverage. The Step 01 Flatpak displays a static welcome screen. Next, [prove process isolation with dummy workers](PLAN.md#02--prove-isolation-before-adding-sensitive-inputs) before adding any model, user data or network request.
+**3 of 12 steps verified.** The preview runs in an offline sandbox. Next, [connect the UI to the state machine with a fake engine](PLAN.md#04--deliver-a-usable-ui-without-weights).
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
 | 01 | Flatpak skeleton | Verified | [B1 on GitHub Actions](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50129920138) |
-| 02 | Isolation | In progress | Real portal, socket and file denials |
+| 02 | Isolation | Verified | [Installed supervisor and synthetic worker checks](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181758792) |
 | 03 | State machine | Verified | [L1–L3](crates/core/tests/lifecycle.rs) and [frame tests](crates/core/tests/wire.rs) |
-| 04 | UI | Pending | Mock flow and compositor tests |
+| 04 | UI | Ready | Mock flow and compositor tests |
 | 05 | Catalog and storage | In progress | M1–M3 pass locally. Confirm the read-only handoff inside the sandbox. |
 | 06 | Downloads | Pending | Transfer tests and verified artifact |
 | 07 | CPU | Pending | Offline inference and cancellation |
@@ -17,12 +17,20 @@
 | 11 | Security and performance | Pending | Review and sanitized measurements |
 | 12 | Packaging | Pending | Reproducible install and release checklist |
 
+## Step 02 · 2026-12-18 · [PR #2](https://github.com/secure-code-jpg/Local-llm-rust/pull/2)
+
+- **Release boundary.** The only installed executables are the supervisor and the egui UI. The supervisor connects to the filtered bus and blocks new sockets before it asks portal v8 for a separate offline UI. Direct UI launch fails. The app still requests exactly Wayland, DRI and network.
+- **Installed proof.** [The isolated run](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181153662) used a separate app ID, one loopback listener and synthetic files. CPU and GPU probes opened the same pinned inode read-only. Other models, settings, staging, history and a home sentinel stayed hidden. The GPU profile had DRI without a display. The supervisor, a thread started before sealing and the offline children rejected network sockets. Only the approved transfer reached the listener. One-shot and persistent overrides blocked transfers while offline probes still ran.
+- **Failure cases.** The tests cover missing portal access, incompatible portal capabilities, divergent seccomp filters, inherited sockets, malformed and role-confused messages, duplicate starts, worker exit reporting and loss of the supervisor with a stalled worker. Older Flatpak 1.14.6 failed the Wayland probe. The app requires v8 and CI builds Flatpak 1.18.6 for the test host.
+- **Release checks.** [Full CI at `34bb03be`](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181758792) passed formatting, Clippy, ten distinct Rust tests and installed checks. The 2,473,736-byte bundle opened on headless Weston with and without network sharing and refused missing Wayland. UI process RSS was 133,468–133,576 KiB one second after the first frame, excluding the supervisor. Weston logged a layer cleanup warning when the test stopped the compositor.
+- **Limits.** No physical GPU or Vulkan inference measurement. The proof uses synthetic bytes and a fixed-size test message. Model parsing, downloads, real prompts and search remain disabled. RustSec review of newly added packages found no affected version in the checked snapshot.
+
 ## Step 05 · 2026-12-17 · step-05/catalog-storage
 
 - **Delivered.** An offline [catalog and provenance review](docs/MODELS.md#step-05-review--2026-12-17), pinned descriptor handoff, single-writer atomic files, versioned settings and bounded opt-in transcripts. The preview has no storage calls, model parser or download path. Permissions are unchanged.
 - **Checks.** Verified the four raw pointer files at their pinned revisions. Staged locked sources, ran rustfmt, frozen workspace Clippy with warnings denied, 16 tests, desktop validation and the Wayland dependency check. No applicable advisory found for the storage graph in RustSec snapshot `79da0be5`.
 - **M1–M3.** Six storage tests cover catalog mutations, short, oversized and altered streams, simulated disk full and restart around replacement, writer contention, traversal, symlinks, inode swaps during hashing and handoff, cancellation, preferences, opt-in restart and deletion. The warm fixture skipped the digest loop. A writable mount was rejected. Only synthetic data was used.
-- **Next.** After Step 02, exercise a positive read-only portal bind with a tiny verified file, reject a different binding and confirm worker exit before deletion. The local runner lacks Flatpak and AppStream. Real model bytes, installed handoff and hardware performance remain unverified.
+- **Next.** Exercise the storage library’s verified descriptor through the portal. The Step 02 proof uses its own synthetic file. Confirm rejection of a different binding and worker exit before deletion.
 
 ## Step 03 · 2026-12-17 · `step-03/state-machine`
 
@@ -30,7 +38,7 @@
 - **Evidence.** Seven core tests passed with locked, staged sources. L1–L3 cover the 120-second boundary, refocus, stale timers and tokens, switching, Stop and background completion at 180 seconds followed by shutdown at 300. Also checked one-use approvals, revocation, timeout races, deletion, exit ordering and malformed or role-confused frames.
 - **Resources.** An optimized x86_64 probe processed 100,000 synthetic plain token frames with borrowed text and reused buffers. State occupied 184 bytes inline, excluding strings and buffers. No model, GPU or installed-app measurements were taken.
 - **Dependencies.** Reviewed the new pins against RustSec snapshot `79da0be`. serde_json 1.0.157 includes the fix for RUSTSEC-2026-0649. No new Flatpak grants.
-- **Next.** Finish the separate Step 02 proof before Step 04. Step 05 can proceed independently. Real portal exits, Wayland focus, timer delivery and network enforcement remain unverified by these tests.
+- **Next.** Integrate the core with the UI in Step 04 and verify focus events and timer delivery.
 
 ## Step 01 · 2026-12-17 · [PR #1](https://github.com/secure-code-jpg/Local-llm-rust/pull/1)
 
@@ -43,7 +51,6 @@
 ## Planning notes
 
 - 2026-12-17 · Planning. Inspected upstream release metadata, Flatpak portal flags, engine API, Wayland limitations and Hugging Face file pointers. Recorded four candidate pins totaling 10,061,386,784 bytes. No full model payload was fetched or executed. Verify the pinned bytes before release.
-- In step 02, first verify CPU and Vulkan workers operate under the proposed child profiles, the launcher can use its existing portal connection after socket restrictions and the network override cannot be bypassed.
 - In step 04, first demonstrate focus events while the compositor suppresses redraws. A true minimized state is unavailable on many Wayland systems.
 
 ## Updating this file
