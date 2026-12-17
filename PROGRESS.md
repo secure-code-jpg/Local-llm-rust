@@ -1,12 +1,12 @@
 # Progress
 
-**1 of 12 steps verified.** The Step 01 Flatpak displays a static welcome screen. Next, [prove process isolation with dummy workers](PLAN.md#02--prove-isolation-before-adding-sensitive-inputs) before adding any model, user data or network request.
+**2 of 12 steps verified.** Step 03 is verified in isolation. The Step 01 Flatpak displays a static welcome screen. Next, [prove process isolation with dummy workers](PLAN.md#02--prove-isolation-before-adding-sensitive-inputs) before adding any model, user data or network request.
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
 | 01 | Flatpak skeleton | Verified | [B1 on GitHub Actions](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50129920138) |
-| 02 | Isolation | Ready | Real portal, socket and file denials |
-| 03 | State machine | Pending | Clock and stale-event tests |
+| 02 | Isolation | In progress | Real portal, socket and file denials |
+| 03 | State machine | Verified | [L1–L3](crates/core/tests/lifecycle.rs) and [frame tests](crates/core/tests/wire.rs) |
 | 04 | UI | Pending | Mock flow and compositor tests |
 | 05 | Catalog and storage | Pending | Digest, crash and storage tests |
 | 06 | Downloads | Pending | Transfer tests and verified artifact |
@@ -16,6 +16,14 @@
 | 10 | SearXNG | Pending | One-request capture and hostile-result tests |
 | 11 | Security and performance | Pending | Review and sanitized measurements |
 | 12 | Packaging | Pending | Reproducible install and release checklist |
+
+## Step 03 · 2026-12-17 · `step-03/state-machine`
+
+- **Core.** Added a pure Rust supervisor state machine with an injected clock, one engine, one transfer and one pending switch. See the [integration contract](docs/ARCHITECTURE.md#step-03-integration-contract). The preview remains unchanged.
+- **Evidence.** Seven core tests passed with locked, staged sources. L1–L3 cover the 120-second boundary, refocus, stale timers and tokens, switching, Stop and background completion at 180 seconds followed by shutdown at 300. Also checked one-use approvals, revocation, timeout races, deletion, exit ordering and malformed or role-confused frames.
+- **Resources.** An optimized x86_64 probe processed 100,000 synthetic plain token frames with borrowed text and reused buffers. State occupied 184 bytes inline, excluding strings and buffers. No model, GPU or installed-app measurements were taken.
+- **Dependencies.** Reviewed the new pins against RustSec snapshot `79da0be`. serde_json 1.0.157 includes the fix for RUSTSEC-2026-0649. No new Flatpak grants.
+- **Next.** Finish the separate Step 02 proof before Step 04. Step 05 can proceed independently. Real portal exits, Wayland focus, timer delivery and network enforcement remain unverified by these tests.
 
 ## Step 01 · 2026-12-17 · [PR #1](https://github.com/secure-code-jpg/Local-llm-rust/pull/1)
 

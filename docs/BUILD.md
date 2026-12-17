@@ -60,9 +60,11 @@ After closing the app, run `python3 packaging/verify.py` in a disposable Wayland
 
 ## Dependency and permission scope
 
-The only direct Rust dependency is eframe 0.38.1 (MIT OR Apache-2.0), which supplies the window, egui and OpenGL rendering. Default features are off. Only `wayland`, `glow` and `default_fonts` are enabled. The check script rejects X11 and wgpu in the active Linux dependency tree. Cargo also locks packages for inactive features and other targets.
+The UI uses eframe 0.38.1 (MIT OR Apache-2.0), which supplies the window, egui and OpenGL rendering. Default features are off. Only `wayland`, `glow` and `default_fonts` are enabled. The check script rejects X11 and wgpu in the active Linux dependency tree. Cargo also locks packages for inactive features and other targets.
 
 The app ID is `io.github.secure_code_jpg.LocalLlm`. The complete runtime grants are `--socket=wayland`, `--device=dri` and `--share=network`. Revoke network access for preview runs as above. The [isolation design](../SECURITY.md) requires separate work before adding network or inference features.
+
+The separate core library uses serde 1.0.230 with derive and serde_json 1.0.157 (both MIT OR Apache-2.0) for bounded typed frames. The new transitive pins are itoa 1.0.19 (MIT OR Apache-2.0) and zmij 1.0.23 (MIT). The Flatpak stages the crate so Cargo can resolve the workspace offline. The welcome screen has no dependency on it.
 
 ## Step 01 build inputs
 

@@ -34,8 +34,8 @@ modules:
       - type: file
         path: ../LICENSE
       - type: dir
-        path: ../crates/ui
-        dest: crates/ui
+        path: ../crates
+        dest: crates
       - type: dir
         path: ../vendor
         dest: vendor
