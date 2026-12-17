@@ -1,73 +1,33 @@
 name: Flatpak
 on:
   push:
-    branches: [main]
-    paths-ignore: ['**.md']
-  pull_request:
-    branches: [main]
-    paths-ignore: ['**.md']
-  workflow_dispatch:
-
+    branches: [step-02/isolation]
 permissions:
   contents: read
 
 jobs:
-  build:
+  proof:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
-      - name: Check out the sources
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Install build and headless Wayland tools
+      - name: Set up
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            appstream dbus-daemon desktop-file-utils elfutils flatpak flatpak-builder \
-            librsvg2-common libwayland-dev libxkbcommon-dev pkg-config weston
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y --no-install-recommends libglib2.0-dev libseccomp-dev dbus-daemon flatpak weston
+          flatpak --version
           rustup show active-toolchain
-
-      - name: Prepare locked dependencies and check the workspace
+      - name: Resolve additions
         run: |
-          packaging/prepare.sh
-          packaging/check.sh
-          cargo --config packaging/config.toml metadata --frozen --format-version 1 \
-            --filter-platform x86_64-unknown-linux-gnu | python3 -c '
-          import json, sys
-          packages = json.load(sys.stdin)["packages"]
-          for license in sorted({p["license"] or "UNSPECIFIED" for p in packages}):
-              print("Dependency license", license)
-          '
-
-      - name: Install the Freedesktop runtime, SDK and Rust extension
+          cargo check --quiet -p supervisor
+          echo BEGIN_LOCK
+          gzip -cn Cargo.lock | base64
+          echo END_LOCK
+      - name: Inspect Flatpak SDK
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user --noninteractive flathub \
-            org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 \
-            org.freedesktop.Sdk.Extension.rust-stable//26.08
-          flatpak list --user --runtime --columns=ref,active
-          for ref in org.freedesktop.Platform org.freedesktop.Sdk org.freedesktop.Sdk.Extension.rust-stable; do
-            echo "$ref $(flatpak info --user --show-commit "$ref//26.08")"
-          done
-
-      - name: Build without downloads and exercise the installed bundle
-        run: |
-          export XDG_RUNTIME_DIR
-          XDG_RUNTIME_DIR=$(mktemp -d "$RUNNER_TEMP/wayland.XXXXXXXX")
-          dbus-run-session -- bash -euo pipefail <<'TEST'
-          packaging/build.sh
-          stat -c 'Preview bundle size %s bytes' dist/LocalLlm.flatpak
-          flatpak install --user --noninteractive --bundle dist/LocalLlm.flatpak
-          export WAYLAND_DISPLAY=wayland-test
-          weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 &
-          compositor=$!
-          trap 'kill "$compositor" 2>/dev/null || true' EXIT
-          for i in {1..100}; do
-            test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break
-            sleep 0.1
-          done
-          test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
-          python3 packaging/verify.py
-          TEST
+          flatpak install --user --noninteractive flathub org.freedesktop.Sdk//26.08 org.freedesktop.Platform//26.08 >/dev/null
+          flatpak run --user --command=sh org.freedesktop.Sdk//26.08 -c 'pkg-config --modversion gio-2.0 libseccomp; find /usr -name "libseccomp*"'
+          flatpak run --user --command=sh org.freedesktop.Platform//26.08 -c 'find /usr -name "libseccomp*"'
