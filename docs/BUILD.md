@@ -1,10 +1,10 @@
 # Build and packaging specification
 
-The repository starts with a plan. The commands below are targets for the implementation agent. Keep generated artifacts and model weights outside Git.
+Step 01 builds a welcome window. Inference and transfer dependencies are reserved for later steps. Keep generated artifacts and model weights outside Git.
 
 ## Version baseline
 
-Checked 2026-12-17. Before locking, check stable releases, compatibility, security notices, MSRV and licenses again. Record the exact versions used and any justified exception. The installed runtime and host Flatpak update independently. Never resolve moving branches during a build or app launch.
+Checked 2026-12-17. Recheck version compatibility, advisories and licenses before updating pins. The installed runtime and host Flatpak update independently. Never resolve moving branches during a build or app launch.
 
 | Component | Reviewed baseline | Purpose |
 | --- | --- | --- |
@@ -24,46 +24,50 @@ Checked 2026-12-17. Before locking, check stable releases, compatibility, securi
 
 Prefer the smallest feature set. No async service runtime, browser, GPU monitoring daemon, Python inference stack or separate model server. GIO is used for the sandbox portal, with no GTK UI. Verify native libraries in the selected runtime. Include missing ones as pinned Flatpak modules. Keep helper-specific dependencies out of other binaries. Use the native library directly so the reviewed release and headers agree.
 
-## App manifest target
+## Build the preview
 
-Proposed application ID `io.github.secure_code_jpg.LocalLlm`. Keep it consistent across desktop metadata, resources, permissions and tests. This excerpt specifies the complete set of runtime grants, not a buildable manifest.
+Use a clean Linux checkout with Git, rustup, pkg-config, Wayland and xkbcommon development files, Flatpak, flatpak-builder, desktop-file-utils, elfutils, AppStream and Python 3. The [workflow](../.github/workflows/flatpak.yml) lists the Ubuntu packages. CI uses Weston for an isolated headless Wayland session.
 
-```yaml
-app-id: io.github.secure_code_jpg.LocalLlm
-runtime: org.freedesktop.Platform
-runtime-version: '26.08'
-sdk: org.freedesktop.Sdk
-sdk-extensions:
-  - org.freedesktop.Sdk.Extension.rust-stable
-command: local-llm
-finish-args:
-  - --socket=wayland
-  - --device=dri
-  - --share=network
-```
+### Connected preparation
 
-No X11 fallback, shared IPC, audio, home/host paths, broad D-Bus grants, background permission, host execution or privileged build shortcuts. The filtered [Flatpak portal](https://github.com/flatpak/flatpak/blob/1.18.6/data/org.freedesktop.portal.Flatpak.xml) differs from the privileged host service. Never request access to the latter. Check the final exported metadata as well as the manifest.
-
-## Build sequence
-
-1. In a connected preparation environment, verify SDK/extension availability and pin toolchain identifiers, source hashes, runtime commits and the Cargo dependency graph. Commit Cargo.lock and an offline source manifest. Generate vendored staging files outside Git. Verify all sources before executing build scripts. Keep this separate from runtime network policy.
-2. Set eframe `default-features = false` with only `wayland`, `glow` and `default_fonts` initially. Review `cargo tree -e features` for indirect feature re-enablement. Use Wayland/EGL for the window and OpenGL for rendering. Keep Vulkan compute in the worker. Verify the [runtime Mesa extension](https://docs.flatpak.org/en/latest/extension.html) supplies the Vulkan driver. Never bundle host driver files.
-3. Stage CMake, a C++ compiler, Vulkan headers/loader, libclang for bindgen and build-time Python where required. Add a matching build-only LLVM extension if needed. Follow [the release build guide](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/docs/build.md) and [pinned shader sources](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/ggml/src/ggml-vulkan/cmake/shaderc/sources.json). Stage Shaderc v2026.4 and its matching glslang, SPIRV-Tools and SPIRV-Headers locally in the expected third_party layout. Set `GGML_VULKAN_SHADERC_SOURCE_DIR`. Disable CMake network fetching. Do not run a dependency sync inside the builder.
-4. Build the llama library with `GGML_VULKAN=ON`, portable CPU settings and `GGML_NATIVE=OFF`. Build only required targets. Disable optional network, tools, server, tests, examples, dynamic plugin discovery and unrelated accelerator backends using supported release options. Check the CMake cache and unused-option warnings. Package the required native libraries and notices. No host CPU-specific instructions outside runtime-dispatched paths.
-5. Generate the matching bindings, build Rust with locked offline inputs, verify native linkage inside the installed runtime and test real portal children. Preserve symbols separately for local debugging. No downloaded models, compiler, headers, test helpers or private configuration in release output.
-
-## Reproduction targets
-
-Create `packaging/io.github.secure_code_jpg.LocalLlm.yml` and a source preparation script during implementation. From the repository root, once all sources, runtimes and SDK extensions have been staged, target the following workflow.
+Use a trusted Flathub remote. Install the 26.08 runtime, SDK and Rust extension in the same user installation. Record the active commits when comparing builds.
 
 ```sh
-mkdir -p build
-flatpak-builder --disable-download --repo=repo build/app packaging/io.github.secure_code_jpg.LocalLlm.yml
-mkdir -p dist
-flatpak build-bundle repo dist/LocalLlm.flatpak io.github.secure_code_jpg.LocalLlm
-flatpak install --user --bundle dist/LocalLlm.flatpak
-flatpak info --show-permissions io.github.secure_code_jpg.LocalLlm
-flatpak run --unshare=network io.github.secure_code_jpg.LocalLlm
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08
+flatpak list --user --runtime --columns=ref,active
+rustup show active-toolchain
+packaging/prepare.sh
 ```
 
-Use a fresh empty build directory per build. Keep the builder network disabled. Never grant the build sandbox the runtime network permission. Repeat in a clean environment and compare normalized artifacts, dependency identities and checksums. Document any remaining nondeterminism before claiming bit-for-bit reproducibility.
+The development toolchain is pinned in [rust-toolchain.toml](../rust-toolchain.toml). The SDK supplies its own Rust compiler and prints its version during the build. [Cargo.lock](../Cargo.lock) pins registry versions and checksums. Preparation uses `cargo vendor --locked` to stage the source tree in `vendor/`. When updating the lock, move the old staging directory aside and prepare again. Keep staged sources out of Git.
+
+### Offline build and launch
+
+Run from the repository root. Use a fresh test profile with the runtime already installed.
+
+```sh
+packaging/check.sh
+packaging/build.sh
+flatpak install --user --bundle dist/LocalLlm.flatpak
+flatpak info --user --show-permissions io.github.secure_code_jpg.LocalLlm
+flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm
+```
+
+[The manifest](../packaging/io.github.secure_code_jpg.LocalLlm.yml) uses only local sources. The builder disables downloads and the build sandbox has no network grant. Cargo uses the staged source configuration and `--frozen`. The script emits the bundle SHA-256. Runtime and SDK branch updates can change output. Bit-for-bit reproduction remains a release check.
+
+After closing the app, run `python3 packaging/verify.py` in a disposable Wayland session. It checks the installed metadata, requires a clear failure without Wayland even with DISPLAY set, and observes a surface commit under the expected app ID with network disabled. It terminates its own preview. See [test coverage](TESTING.md).
+
+## Dependency and permission scope
+
+The only direct Rust dependency is eframe 0.38.1 (MIT OR Apache-2.0), which supplies the window, egui and OpenGL rendering. Default features are off. Only `wayland`, `glow` and `default_fonts` are enabled. The check script rejects X11 and wgpu in the active Linux dependency tree. Cargo also locks packages for inactive features and other targets.
+
+The app ID is `io.github.secure_code_jpg.LocalLlm`. The complete runtime grants are `--socket=wayland`, `--device=dri` and `--share=network`. Revoke network access for preview runs as above. The [isolation design](../SECURITY.md) requires separate work before adding network or inference features.
+
+## Later native builds
+
+Verify the [runtime Mesa extension](https://docs.flatpak.org/en/latest/extension.html) supplies the Vulkan driver. Never bundle host driver files.
+
+1. Stage CMake, a C++ compiler, Vulkan headers/loader, libclang for bindgen and build-time Python where required. Add a matching build-only LLVM extension if needed. Follow [the release build guide](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/docs/build.md) and [pinned shader sources](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/ggml/src/ggml-vulkan/cmake/shaderc/sources.json). Stage Shaderc v2026.4 and its matching glslang, SPIRV-Tools and SPIRV-Headers locally in the expected third_party layout. Set `GGML_VULKAN_SHADERC_SOURCE_DIR`. Disable CMake network fetching. Do not run a dependency sync inside the builder.
+2. Build the llama library with `GGML_VULKAN=ON`, portable CPU settings and `GGML_NATIVE=OFF`. Build only required targets. Disable optional network, tools, server, tests, examples, dynamic plugin discovery and unrelated accelerator backends using supported release options. Check the CMake cache and unused-option warnings. Package the required native libraries and notices. No host CPU-specific instructions outside runtime-dispatched paths.
+3. Generate the matching bindings, build Rust with locked offline inputs, verify native linkage inside the installed runtime and test real portal children. Preserve symbols separately for local debugging. No downloaded models, compiler, headers, test helpers or private configuration in release output.

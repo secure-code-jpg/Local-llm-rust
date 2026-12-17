@@ -5,6 +5,8 @@
 /repo/
 /dist/
 /vendor/
+/.vendor.*/
+__pycache__/
 *.flatpak
 *.flatpakref
 *.gguf

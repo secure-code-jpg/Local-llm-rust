@@ -1,6 +1,8 @@
 # Security policy and design
 
-**Status — proposed controls.** No implementation is available for review yet. Treat any failure of the isolation tests as a release blocker. A GGUF file contains model data, but loading it invokes native parsers, tensor operations and possibly GPU drivers. Inference needs its own sandbox.
+**Step 01 preview.** The welcome screen takes no prompts and has no model loader or HTTP client. The manifest grants network access, and the preview does not yet enforce per-process restrictions. Launch with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm` to revoke that grant for the run.
+
+The following controls are design requirements. Treat any failure of the isolation tests as a release blocker. A GGUF file contains model data, but loading it invokes native parsers, tensor operations and possibly GPU drivers. Inference needs its own sandbox.
 
 ## Security promises to verify
 

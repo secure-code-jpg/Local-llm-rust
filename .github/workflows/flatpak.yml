@@ -1,7 +1,11 @@
 name: Flatpak
 on:
   push:
-    branches: [step-01/flatpak-shell, main]
+    branches: [main]
+    paths-ignore: ['**.md']
+  pull_request:
+    branches: [main]
+    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
@@ -21,7 +25,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            appstream dbus-daemon desktop-file-utils flatpak flatpak-builder \
+            appstream dbus-daemon desktop-file-utils elfutils flatpak flatpak-builder \
             libwayland-dev libxkbcommon-dev pkg-config weston
           rustup show active-toolchain
 
@@ -29,6 +33,13 @@ jobs:
         run: |
           packaging/prepare.sh
           packaging/check.sh
+          cargo --config packaging/config.toml metadata --frozen --format-version 1 \
+            --filter-platform x86_64-unknown-linux-gnu | python3 -c '
+          import json, sys
+          packages = json.load(sys.stdin)["packages"]
+          for license in sorted({p["license"] or "UNSPECIFIED" for p in packages}):
+              print("Dependency license", license)
+          '
 
       - name: Install the Freedesktop runtime, SDK and Rust extension
         run: |
@@ -37,6 +48,9 @@ jobs:
             org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 \
             org.freedesktop.Sdk.Extension.rust-stable//26.08
           flatpak list --user --runtime --columns=ref,active
+          for ref in org.freedesktop.Platform org.freedesktop.Sdk org.freedesktop.Sdk.Extension.rust-stable; do
+            echo "$ref $(flatpak info --user --show-commit "$ref//26.08")"
+          done
 
       - name: Build without downloads and exercise the installed bundle
         run: |
@@ -44,6 +58,7 @@ jobs:
           XDG_RUNTIME_DIR=$(mktemp -d "$RUNNER_TEMP/wayland.XXXXXXXX")
           dbus-run-session -- bash -euo pipefail <<'TEST'
           packaging/build.sh
+          stat -c 'Preview bundle size %s bytes' dist/LocalLlm.flatpak
           flatpak install --user --noninteractive --bundle dist/LocalLlm.flatpak
           export WAYLAND_DISPLAY=wayland-test
           weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 &

@@ -5,6 +5,7 @@
   <summary>Preview the local language model interface on Wayland</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
+  <content_rating type="oars-1.1"/>
   <developer id="io.github.secure_code_jpg">
     <name>secure-code-jpg</name>
   </developer>

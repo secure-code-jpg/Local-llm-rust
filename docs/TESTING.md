@@ -4,13 +4,12 @@ These are required tests to implement. No results are implied. Use small synthet
 
 ## Routine checks
 
-Once the Rust workspace and its offline dependencies exist, run in the prepared build environment.
+After [staging the sources](BUILD.md#build-the-preview), run the checks at the repository root. The installed smoke test requires an isolated Wayland session.
 
 ```sh
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --frozen -- -D warnings
-cargo test --workspace --frozen
-cargo tree --workspace --frozen -e features
+packaging/check.sh
+cargo --config packaging/config.toml tree --workspace --frozen -e features
+python3 packaging/verify.py
 git diff --check
 ```
 

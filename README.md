@@ -2,7 +2,9 @@
 
 A small, local chat client for Linux, planned with Codex. The design uses Rust and egui on Wayland, with llama.cpp for inference and Vulkan for GPU acceleration. Flatpak is the only distribution target.
 
-**Planning stage.** This repository contains the implementation plan, model catalog and acceptance tests. There is no runnable application yet. [Track implementation](PROGRESS.md) or [start the next step](AGENTS.md).
+**Step 01 preview.** The Flatpak opens a static welcome window on Wayland. Chat, inference, downloads, search and automatic unload are still planned. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
+
+Run the installed preview offline with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm`. The app makes no network requests. Its default Flatpak grant still allows network access until the isolation work in step 02.
 
 ## How it should work
 
@@ -34,7 +36,7 @@ One model in memory at a time. Sizes are rounded disk downloads, not memory requ
 
 Flatpak grants network access for the app as a whole. The design adds separate offline sandboxes for the UI and inference, a restricted supervisor and short-lived network helpers. These controls still need to pass the [isolation tests](docs/TESTING.md). No analytics, remote inference, background updates or listening server.
 
-After downloading, revoke network access in Flatpak and fully restart the app for an independent offline guarantee. Local chat continues to work. [SearXNG setup and offline controls](docs/NETWORK.md) · [Security boundaries and reporting](SECURITY.md)
+Once downloads are implemented, the goal is to keep local chat available after you revoke network access in Flatpak and restart the app. [SearXNG setup and offline controls](docs/NETWORK.md) · [Security boundaries and reporting](SECURITY.md)
 
 ## Building the project
 

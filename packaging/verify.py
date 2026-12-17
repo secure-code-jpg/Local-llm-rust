@@ -33,7 +33,9 @@ def check_no_display():
         [*RUN, "--nosocket=wayland", "--env=WAYLAND_DISPLAY=", "--env=DISPLAY=:99", APP],
         timeout=12, capture_output=True, text=True,
     )
-    if result.returncode != 1 or "Local LLM requires a Wayland session." not in result.stderr:
+    if result.returncode != 1:
+        raise RuntimeError(f"Missing Wayland exit status was {result.returncode}")
+    if "Local LLM requires a Wayland session." not in result.stderr:
         raise RuntimeError("Missing Wayland must fail at the session check")
 
 
@@ -47,6 +49,18 @@ def presented(trace):
     ))
 
 
+def report_ci_baseline():
+    # The disposable runner has only one app instance. RSS includes shared pages.
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    sample = subprocess.run(
+        ["ps", "-C", "local-llm", "-o", "rss="],
+        capture_output=True, text=True, timeout=3,
+    ).stdout.strip()
+    if sample.isdecimal():
+        print(f"Headless preview RSS after first frame + 1s: {sample} KiB")
+
+
 def check_window():
     # Only retain a temporary client trace. Never print a raw trace in CI.
     with tempfile.TemporaryFile() as trace:
@@ -58,11 +72,12 @@ def check_window():
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 if proc.poll() is not None:
-                    raise RuntimeError("Wayland preview exited before the smoke test finished")
+                    raise RuntimeError(f"Wayland preview exited with status {proc.returncode}")
                 data = os.pread(trace.fileno(), 2**20, 0).decode(errors="replace")
                 if presented(data):
                     time.sleep(1)
                     if proc.poll() is None:
+                        report_ci_baseline()
                         return
                 time.sleep(0.1)
             raise RuntimeError("No Wayland app ID and committed window buffer within 30 seconds")
