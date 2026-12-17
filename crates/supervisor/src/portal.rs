@@ -40,12 +40,15 @@ fn address(value: &str) -> Result<&'static str> {
 }
 
 fn valid_display(name: &str) -> bool {
-    name.starts_with("wayland-") && (9..=80).contains(&name.len()) &&
-        name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+    name.starts_with("wayland-")
+        && (9..=80).contains(&name.len())
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
 }
 
 fn compatible(version: u32, unix_fds: bool) -> Result<()> {
-    if version < 3 || !unix_fds {
+    if version < 8 || !unix_fds {
         return Err("incompatible portal");
     }
     Ok(())
@@ -160,7 +163,9 @@ impl Portal {
         let display;
         if role == Role::Ui {
             display = std::env::var("WAYLAND_DISPLAY").map_err(|_| "missing Wayland socket")?;
-            if !valid_display(&display) { return Err("invalid Wayland socket name"); }
+            if !valid_display(&display) {
+                return Err("invalid Wayland socket name");
+            }
             env.insert("WAYLAND_DISPLAY", display.as_str());
             if std::env::var("WAYLAND_DEBUG").as_deref() == Ok("client") {
                 env.insert("WAYLAND_DEBUG", "client");
@@ -235,7 +240,7 @@ mod tests {
     fn incompatible_portal_is_fatal() {
         assert!(compatible(2, true).is_err());
         assert!(compatible(8, false).is_err());
-        assert!(compatible(3, true).is_ok());
+        assert!(compatible(8, true).is_ok());
     }
     #[test]
     fn fixed_profiles() {

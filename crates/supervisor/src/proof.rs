@@ -27,12 +27,16 @@ fn root() -> Result<PathBuf> {
     if env::var("FLATPAK_ID").as_deref() != Ok(PROOF) {
         return Err("wrong test installation");
     }
-    Ok(std::env::home_dir().ok_or("missing home")?
+    Ok(std::env::home_dir()
+        .ok_or("missing home")?
         .join(".var/app")
         .join(PROOF))
 }
 
-pub fn before_seal() -> (std::sync::mpsc::SyncSender<()>, std::thread::JoinHandle<Result<()>>) {
+pub fn before_seal() -> (
+    std::sync::mpsc::SyncSender<()>,
+    std::thread::JoinHandle<Result<()>>,
+) {
     let (tx, rx) = std::sync::mpsc::sync_channel(0);
     let thread = std::thread::spawn(move || {
         rx.recv().map_err(|_| "seal cancelled")?;
@@ -60,7 +64,11 @@ fn offline(role: Role) -> Result<()> {
 
 fn check_files(role: Role) -> Result<u64> {
     let home = std::env::home_dir().ok_or("home")?;
-    if home.join(".local-llm-check-home").try_exists().unwrap_or(true) {
+    if home
+        .join(".local-llm-check-home")
+        .try_exists()
+        .unwrap_or(true)
+    {
         return Err("home sentinel exposed");
     }
     let root = root()?;
@@ -122,7 +130,10 @@ fn run_worker(role: Role) -> Result<()> {
         .read_exact(&mut frame)
         .map_err(|_| "missing request")?;
     if frame == [0, 0, 0] && role == Role::Cpu {
-        output.write_all(&[OK]).and_then(|_| output.flush()).map_err(|_| "stall")?;
+        output
+            .write_all(&[OK])
+            .and_then(|_| output.flush())
+            .map_err(|_| "stall")?;
         std::thread::sleep(Duration::from_secs(20));
         return Err("worker outlived supervisor");
     }
@@ -226,14 +237,24 @@ pub fn run(portal: &Portal) -> Result<()> {
     }
     if env::var("PROOF_CASE").as_deref() == Ok("abrupt") {
         let mut child = Child::start(portal, Role::Cpu)?;
-        child.input.write_all(&[0, 0, 0]).map_err(|_| "stall probe")?;
+        child
+            .input
+            .write_all(&[0, 0, 0])
+            .map_err(|_| "stall probe")?;
         let mut ack = [0];
-        child.output.read_exact(&mut ack).map_err(|_| "stall acknowledgment")?;
-        if ack != [OK] { return Err("stall failed"); }
+        child
+            .output
+            .read_exact(&mut ack)
+            .map_err(|_| "stall acknowledgment")?;
+        if ack != [OK] {
+            return Err("stall failed");
+        }
         println!("holding");
         io::stdout().flush().map_err(|_| "flush")?;
         // Simulate abrupt parent loss while the worker is ignoring its input.
-        io::stdin().read_exact(&mut ack).map_err(|_| "parent control")?;
+        io::stdin()
+            .read_exact(&mut ack)
+            .map_err(|_| "parent control")?;
         std::process::exit(23);
     }
     let ui = Child::start(portal, Role::Ui)?;
