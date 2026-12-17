@@ -1,12 +1,12 @@
 # Progress
 
-**1 of 12 steps verified.** The Step 01 Flatpak displays a static welcome screen. Next, [prove process isolation with dummy workers](PLAN.md#02--prove-isolation-before-adding-sensitive-inputs) before adding any model, user data or network request.
+**2 of 12 steps verified.** The installed preview runs the UI in a separate offline sandbox. Next, [implement the deterministic state machine](PLAN.md#03--make-state-deterministic).
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
 | 01 | Flatpak skeleton | Verified | [B1 on GitHub Actions](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50129920138) |
-| 02 | Isolation | Ready | Real portal, socket and file denials |
-| 03 | State machine | Pending | Clock and stale-event tests |
+| 02 | Isolation | Verified | [Installed supervisor and synthetic worker checks](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181758792) |
+| 03 | State machine | Ready | Clock and stale-event tests |
 | 04 | UI | Pending | Mock flow and compositor tests |
 | 05 | Catalog and storage | Pending | Digest, crash and storage tests |
 | 06 | Downloads | Pending | Transfer tests and verified artifact |
@@ -16,6 +16,15 @@
 | 10 | SearXNG | Pending | One-request capture and hostile-result tests |
 | 11 | Security and performance | Pending | Review and sanitized measurements |
 | 12 | Packaging | Pending | Reproducible install and release checklist |
+
+## Step 02 · 2026-12-18 · [PR #2](https://github.com/secure-code-jpg/Local-llm-rust/pull/2)
+
+- **Release boundary.** The only installed executables are the supervisor and the egui UI. The supervisor connects to the filtered bus and blocks new sockets before it asks portal v8 for a separate offline UI. Direct UI launch fails. The app still requests exactly Wayland, DRI and network.
+- **Installed proof.** [The isolated run](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181153662) used a separate app ID, one loopback listener and synthetic files. CPU and GPU probes opened the same pinned inode read-only. Other models, settings, staging, history and a home sentinel stayed hidden. The GPU profile had DRI without a display. The supervisor, a thread started before sealing and the offline children rejected network sockets. Only the approved transfer reached the listener. One-shot and persistent overrides blocked transfers while offline probes still ran.
+- **Failure cases.** The tests cover missing portal access, incompatible portal capabilities, divergent seccomp filters, inherited sockets, malformed and role-confused messages, duplicate starts, worker exit reporting and loss of the supervisor with a stalled worker. Older Flatpak 1.14.6 failed the Wayland probe. The app requires v8 and CI builds Flatpak 1.18.6 for the test host.
+- **Release checks.** [Full CI at `34bb03be`](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181758792) passed formatting, Clippy, ten distinct Rust tests and installed checks. The 2,473,736-byte bundle opened on headless Weston with and without network sharing and refused missing Wayland. UI process RSS was 133,468–133,576 KiB one second after the first frame, excluding the supervisor. Weston logged a layer cleanup warning when the test stopped the compositor.
+- **Limits.** No physical GPU or Vulkan inference measurement. The proof uses synthetic bytes and a fixed-size test message. Model parsing, downloads, real prompts and search remain disabled. RustSec review of newly added packages found no affected version in the checked snapshot.
+- **Next.** Build the [step 03 state machine](PLAN.md#03--make-state-deterministic) with an injectable clock and tests for stale job IDs, cancellation and one-use grants.
 
 ## Step 01 · 2026-12-17 · [PR #1](https://github.com/secure-code-jpg/Local-llm-rust/pull/1)
 
@@ -28,7 +37,6 @@
 ## Planning notes
 
 - 2026-12-17 · Planning. Inspected upstream release metadata, Flatpak portal flags, engine API, Wayland limitations and Hugging Face file pointers. Recorded four candidate pins totaling 10,061,386,784 bytes. No full model payload was fetched or executed. Verify the pinned bytes before release.
-- In step 02, first verify CPU and Vulkan workers operate under the proposed child profiles, the launcher can use its existing portal connection after socket restrictions and the network override cannot be bypassed.
 - In step 04, first demonstrate focus events while the compositor suppresses redraws. A true minimized state is unavailable on many Wayland systems.
 
 ## Updating this file
