@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.secure_code_jpg.LocalLlm</id>
+  <name>Local LLM</name>
+  <summary>Preview the local language model interface on Wayland</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="io.github.secure_code_jpg">
+    <name>secure-code-jpg</name>
+  </developer>
+  <description>
+    <p>Local LLM is a desktop preview built with Rust and egui. This first
+    build opens a welcome screen to verify that Flatpak, Wayland and OpenGL
+    work together. Chat, search and model downloads are still in development.</p>
+  </description>
+  <launchable type="desktop-id">io.github.secure_code_jpg.LocalLlm.desktop</launchable>
+  <url type="homepage">https://github.com/secure-code-jpg/Local-llm-rust</url>
+  <provides>
+    <binary>local-llm</binary>
+  </provides>
+</component>

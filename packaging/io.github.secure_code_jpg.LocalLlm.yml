@@ -1,0 +1,50 @@
+app-id: io.github.secure_code_jpg.LocalLlm
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: local-llm
+finish-args:
+  - --socket=wayland
+  - --device=dri
+  - --share=network
+
+modules:
+  - name: local-llm
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/local-llm/cargo-home
+        CARGO_NET_OFFLINE: 'true'
+    build-commands:
+      - rustc --version
+      - cargo build --frozen --release --package local-llm
+      - install -Dm755 target/release/local-llm /app/bin/local-llm
+      - install -Dm644 io.github.secure_code_jpg.LocalLlm.desktop /app/share/applications/${FLATPAK_ID}.desktop
+      - install -Dm644 io.github.secure_code_jpg.LocalLlm.metainfo.xml /app/share/metainfo/${FLATPAK_ID}.metainfo.xml
+      - install -Dm644 io.github.secure_code_jpg.LocalLlm.svg /app/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg
+      - install -Dm644 LICENSE /app/share/licenses/local-llm/LICENSE
+    sources:
+      - type: file
+        path: ../Cargo.toml
+      - type: file
+        path: ../Cargo.lock
+      - type: file
+        path: ../LICENSE
+      - type: dir
+        path: ../crates/ui
+        dest: crates/ui
+      - type: dir
+        path: ../vendor
+        dest: vendor
+      - type: file
+        path: config.toml
+        dest: .cargo
+      - type: file
+        path: io.github.secure_code_jpg.LocalLlm.desktop
+      - type: file
+        path: io.github.secure_code_jpg.LocalLlm.metainfo.xml
+      - type: file
+        path: io.github.secure_code_jpg.LocalLlm.svg

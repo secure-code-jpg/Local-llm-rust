@@ -17,17 +17,42 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Resolve and report initial dependency pins
-        run: |
-          cargo generate-lockfile
-          echo "CARGO_LOCK_BEGIN"
-          gzip -nc Cargo.lock | base64 -w 160
-          echo "CARGO_LOCK_END"
-          cargo fmt --all -- --check || cargo fmt --all
-
-      - name: Test the Wayland build
+      - name: Install build and headless Wayland tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev pkg-config
-          cargo test --locked --workspace
-          cargo clippy --locked --workspace --all-targets -- -D warnings
+          sudo apt-get install -y --no-install-recommends \
+            appstream dbus-daemon desktop-file-utils flatpak flatpak-builder \
+            libwayland-dev libxkbcommon-dev pkg-config weston
+          rustup show active-toolchain
+
+      - name: Prepare locked dependencies and check the workspace
+        run: |
+          packaging/prepare.sh
+          packaging/check.sh
+
+      - name: Install the Freedesktop runtime, SDK and Rust extension
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive flathub \
+            org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 \
+            org.freedesktop.Sdk.Extension.rust-stable//26.08
+          flatpak list --user --runtime --columns=ref,active
+
+      - name: Build without downloads and exercise the installed bundle
+        run: |
+          export XDG_RUNTIME_DIR
+          XDG_RUNTIME_DIR=$(mktemp -d "$RUNNER_TEMP/wayland.XXXXXXXX")
+          dbus-run-session -- bash -euo pipefail <<'TEST'
+          packaging/build.sh
+          flatpak install --user --noninteractive --bundle dist/LocalLlm.flatpak
+          export WAYLAND_DISPLAY=wayland-test
+          weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 &
+          compositor=$!
+          trap 'kill "$compositor" 2>/dev/null || true' EXIT
+          for i in {1..100}; do
+            test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break
+            sleep 0.1
+          done
+          test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+          python3 packaging/verify.py
+          TEST
