@@ -4,8 +4,8 @@
 #[allow(unsafe_code)]
 mod os;
 mod profile;
-pub use profile::{Role, context, network_granted};
 use libseccomp::{ScmpAction, ScmpArgCompare, ScmpFilterContext, ScmpSyscall};
+pub use profile::{Role, context, network_granted};
 
 pub type Result<T> = std::result::Result<T, &'static str>;
 
@@ -22,22 +22,51 @@ fn apply(role: Option<Role>) -> Result<()> {
         .and_then(|f| f.set_ctl_tsync(true))
         .map_err(|_| "seccomp TSYNC unavailable")?;
     for name in [
-        "execve", "execveat", "ptrace", "process_vm_readv", "process_vm_writev",
-        "pidfd_getfd", "pidfd_send_signal", "io_uring_setup", "io_uring_enter",
-        "io_uring_register", "setns", "unshare", "mount", "bpf", "open_by_handle_at",
-        "kexec_load", "userfaultfd", "perf_event_open", "keyctl", "fork", "vfork",
+        "execve",
+        "execveat",
+        "ptrace",
+        "process_vm_readv",
+        "process_vm_writev",
+        "pidfd_getfd",
+        "pidfd_send_signal",
+        "io_uring_setup",
+        "io_uring_enter",
+        "io_uring_register",
+        "setns",
+        "unshare",
+        "mount",
+        "bpf",
+        "open_by_handle_at",
+        "kexec_load",
+        "userfaultfd",
+        "perf_event_open",
+        "keyctl",
+        "fork",
+        "vfork",
     ] {
-        f.add_rule(DENY, syscall(name)?).map_err(|_| "seccomp rule")?;
+        f.add_rule(DENY, syscall(name)?)
+            .map_err(|_| "seccomp rule")?;
     }
     // libc can retry via clone with inspectable flags when clone3 is absent.
     f.add_rule(ScmpAction::Errno(libc::ENOSYS), syscall("clone3")?)
         .map_err(|_| "clone3 rule")?;
-    f.add_rule_conditional(DENY, syscall("clone")?, &[
-        ScmpArgCompare::new(0, MaskedEqual(libc::CLONE_THREAD as u64), 0)
-    ]).map_err(|_| "clone rule")?;
+    f.add_rule_conditional(
+        DENY,
+        syscall("clone")?,
+        &[ScmpArgCompare::new(
+            0,
+            MaskedEqual(libc::CLONE_THREAD as u64),
+            0,
+        )],
+    )
+    .map_err(|_| "clone rule")?;
     let mut socket_rule = |op, value| -> Result<()> {
-        f.add_rule_conditional(DENY, syscall("socket")?, &[ScmpArgCompare::new(0, op, value)])
-            .map_err(|_| "socket rule")?;
+        f.add_rule_conditional(
+            DENY,
+            syscall("socket")?,
+            &[ScmpArgCompare::new(0, op, value)],
+        )
+        .map_err(|_| "socket rule")?;
         Ok(())
     };
     match role {
@@ -45,19 +74,21 @@ fn apply(role: Option<Role>) -> Result<()> {
         Some(Role::Transfer) => {
             // Only AF_INET and AF_INET6. Each comparison is a separate deny rule.
             socket_rule(Less, libc::AF_INET as u64)?;
-            for family in (libc::AF_INET+1)..libc::AF_INET6 {
+            for family in (libc::AF_INET + 1)..libc::AF_INET6 {
                 socket_rule(Equal, family as u64)?;
             }
             socket_rule(Greater, libc::AF_INET6 as u64)?;
         }
         _ => {
             for name in ["socket", "connect", "bind", "listen", "accept", "accept4"] {
-                f.add_rule(DENY, syscall(name)?).map_err(|_| "sealed socket rule")?;
+                f.add_rule(DENY, syscall(name)?)
+                    .map_err(|_| "sealed socket rule")?;
             }
         }
     }
     if !matches!(role, Some(Role::Bootstrap | Role::Ui)) {
-        f.add_rule(DENY, syscall("socketpair")?).map_err(|_| "socketpair rule")?;
+        f.add_rule(DENY, syscall("socketpair")?)
+            .map_err(|_| "socketpair rule")?;
     }
     f.load().map_err(|_| "seccomp load")
 }
@@ -81,7 +112,12 @@ pub fn probe(role: Role) -> Result<()> {
         return Err("alternate I/O available");
     }
     if role != Role::Transfer {
-        for family in [libc::AF_INET, libc::AF_INET6, libc::AF_PACKET, libc::AF_NETLINK] {
+        for family in [
+            libc::AF_INET,
+            libc::AF_INET6,
+            libc::AF_PACKET,
+            libc::AF_NETLINK,
+        ] {
             for kind in [libc::SOCK_STREAM, libc::SOCK_DGRAM] {
                 if !os::socket_denied(family, kind) {
                     return Err("network socket available");
@@ -89,7 +125,9 @@ pub fn probe(role: Role) -> Result<()> {
             }
         }
     }
-    if !matches!(role, Role::Bootstrap | Role::Ui) && !os::socket_denied(libc::AF_UNIX, libc::SOCK_STREAM) {
+    if !matches!(role, Role::Bootstrap | Role::Ui)
+        && !os::socket_denied(libc::AF_UNIX, libc::SOCK_STREAM)
+    {
         return Err("local socket available");
     }
     Ok(())
@@ -97,8 +135,10 @@ pub fn probe(role: Role) -> Result<()> {
 
 pub fn pin(path: &std::path::Path) -> Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    let file = std::fs::File::options().read(true)
-        .custom_flags(libc::O_PATH | libc::O_NOFOLLOW).open(path)
+    let file = std::fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_PATH | libc::O_NOFOLLOW)
+        .open(path)
         .map_err(|_| "pin failed")?;
     if !file.metadata().is_ok_and(|meta| meta.is_file()) {
         return Err("regular file required");

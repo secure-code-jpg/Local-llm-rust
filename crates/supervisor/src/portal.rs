@@ -15,7 +15,7 @@ const WATCH_BUS: u32 = 16;
 const DISPLAY: u32 = 1;
 const DRI: u32 = 4;
 
-fn flags(role: Role, network: bool, model: bool) -> Result<(u32,u32)> {
+fn flags(role: Role, network: bool, model: bool) -> Result<(u32, u32)> {
     let shares = match (role, model) {
         (Role::Ui, false) => DISPLAY | DRI,
         (Role::Cpu, true) => 0,
@@ -23,22 +23,32 @@ fn flags(role: Role, network: bool, model: bool) -> Result<(u32,u32)> {
         (Role::Transfer, false) if network => 0,
         _ => return Err("invalid role or missing grant"),
     };
-    let offline = if role == Role::Transfer { 0 } else { NO_NETWORK };
+    let offline = if role == Role::Transfer {
+        0
+    } else {
+        NO_NETWORK
+    };
     Ok((CLEAR_ENV | SANDBOX | WATCH_BUS | offline, shares))
 }
 
 fn address(value: &str) -> Result<&'static str> {
-    if value == BUS { Ok(BUS) } else { Err("filtered bus address required") }
+    if value == BUS {
+        Ok(BUS)
+    } else {
+        Err("filtered bus address required")
+    }
 }
 
 fn compatible(version: u32, unix_fds: bool) -> Result<()> {
-    if version < 3 || !unix_fds { return Err("incompatible portal"); }
+    if version < 3 || !unix_fds {
+        return Err("incompatible portal");
+    }
     Ok(())
 }
 
 pub struct Portal {
     connection: DBusConnection,
-    exits: Rc<RefCell<BTreeMap<u32,Option<u32>>>>,
+    exits: Rc<RefCell<BTreeMap<u32, Option<u32>>>>,
     _subscription: gio::SignalSubscription,
 }
 
@@ -47,36 +57,72 @@ impl Portal {
         let value = std::env::var("DBUS_SESSION_BUS_ADDRESS").map_err(|_| "missing bus")?;
         let connection = DBusConnection::for_address_sync(
             address(&value)?,
-            DBusConnectionFlags::AUTHENTICATION_CLIENT | DBusConnectionFlags::MESSAGE_BUS_CONNECTION,
-            None, gio::Cancellable::NONE,
-        ).map_err(|_| "cannot connect to filtered bus")?;
+            DBusConnectionFlags::AUTHENTICATION_CLIENT
+                | DBusConnectionFlags::MESSAGE_BUS_CONNECTION,
+            None,
+            gio::Cancellable::NONE,
+        )
+        .map_err(|_| "cannot connect to filtered bus")?;
         sandbox::seal()?;
         connection.set_exit_on_close(true);
-        let reply = connection.call_sync(
-            Some(NAME), PATH, "org.freedesktop.DBus.Properties", "Get",
-            Some(&(NAME, "version").to_variant()), None,
-            DBusCallFlags::NONE, 5000, gio::Cancellable::NONE,
-        ).map_err(|_| "Flatpak portal unavailable")?;
-        let version = reply.get::<(Variant,)>().and_then(|(v,)| v.get::<u32>())
+        let reply = connection
+            .call_sync(
+                Some(NAME),
+                PATH,
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                Some(&(NAME, "version").to_variant()),
+                None,
+                DBusCallFlags::NONE,
+                5000,
+                gio::Cancellable::NONE,
+            )
+            .map_err(|_| "Flatpak portal unavailable")?;
+        let version = reply
+            .get::<(Variant,)>()
+            .and_then(|(v,)| v.get::<u32>())
             .ok_or("invalid portal version")?;
-        compatible(version, connection.capabilities().contains(gio::DBusCapabilityFlags::UNIX_FD_PASSING))?;
-        let exits = Rc::new(RefCell::new(BTreeMap::new()));
+        compatible(
+            version,
+            connection
+                .capabilities()
+                .contains(gio::DBusCapabilityFlags::UNIX_FD_PASSING),
+        )?;
+        let exits = Rc::new(RefCell::new(BTreeMap::<u32, Option<u32>>::new()));
         let results = Rc::clone(&exits);
         let subscription = connection.subscribe_to_signal(
-            Some(NAME), Some(NAME), Some("SpawnExited"), Some(PATH), None,
-            gio::DBusSignalFlags::NONE, move |signal| {
-                if let Some((pid, status)) = signal.parameters.get::<(u32,u32)>()
+            Some(NAME),
+            Some(NAME),
+            Some("SpawnExited"),
+            Some(PATH),
+            None,
+            gio::DBusSignalFlags::NONE,
+            move |signal| {
+                if let Some((pid, status)) = signal.parameters.get::<(u32, u32)>()
                     && let Some(slot) = results.borrow_mut().get_mut(&pid)
-                    && slot.is_none() {
-                        *slot = Some(status);
-                    }
-            }
+                    && slot.is_none()
+                {
+                    *slot = Some(status);
+                }
+            },
         );
-        Ok(Self { connection, exits, _subscription: subscription })
+        Ok(Self {
+            connection,
+            exits,
+            _subscription: subscription,
+        })
     }
 
-    pub fn spawn(&self, role: Role, input: impl AsFd, output: impl AsFd, model: Option<&File>) -> Result<u32> {
-        if self.exits.borrow().len() >= 3 { return Err("child limit"); }
+    pub fn spawn(
+        &self,
+        role: Role,
+        input: impl AsFd,
+        output: impl AsFd,
+        model: Option<&File>,
+    ) -> Result<u32> {
+        if self.exits.borrow().len() >= 3 {
+            return Err("child limit");
+        }
         let (mode, shares) = flags(role, sandbox::network_granted()?, model.is_some())?;
         #[cfg(not(feature = "proof"))]
         let command = match role {
@@ -95,7 +141,10 @@ impl Portal {
         let mut map = BTreeMap::new();
         map.insert(0u32, Handle(fds.append(input).map_err(|_| "stdin map")?));
         map.insert(1u32, Handle(fds.append(output).map_err(|_| "stdout map")?));
-        map.insert(2u32, Handle(fds.append(std::io::stderr()).map_err(|_| "stderr map")?));
+        map.insert(
+            2u32,
+            Handle(fds.append(std::io::stderr()).map_err(|_| "stderr map")?),
+        );
         let mut options = BTreeMap::new();
         options.insert("sandbox-flags", shares.to_variant());
         if let Some(file) = model {
@@ -106,13 +155,33 @@ impl Portal {
         if role == Role::Ui && std::env::var("WAYLAND_DEBUG").as_deref() == Ok("client") {
             env.insert("WAYLAND_DEBUG", "client");
         }
-        let args = (b"/\0".to_vec(), vec![format!("{command}\0").into_bytes()],
-                    map, env, mode, options).to_variant();
-        let (answer, returned) = self.connection.call_with_unix_fd_list_sync(
-            Some(NAME), PATH, NAME, "Spawn", Some(&args), None,
-            DBusCallFlags::NONE, 10000, Some(&fds), gio::Cancellable::NONE,
-        ).map_err(|_| "portal rejected spawn")?;
-        if returned.is_some_and(|list| list.length() != 0) { return Err("unexpected response descriptors"); }
+        let args = (
+            b"/\0".to_vec(),
+            vec![format!("{command}\0").into_bytes()],
+            map,
+            env,
+            mode,
+            options,
+        )
+            .to_variant();
+        let (answer, returned) = self
+            .connection
+            .call_with_unix_fd_list_sync(
+                Some(NAME),
+                PATH,
+                NAME,
+                "Spawn",
+                Some(&args),
+                None,
+                DBusCallFlags::NONE,
+                10000,
+                Some(&fds),
+                gio::Cancellable::NONE,
+            )
+            .map_err(|_| "portal rejected spawn")?;
+        if returned.is_some_and(|list| list.length() != 0) {
+            return Err("unexpected response descriptors");
+        }
         let (pid,) = answer.get::<(u32,)>().ok_or("invalid spawn response")?;
         if pid == 0 || self.exits.borrow_mut().insert(pid, None).is_some() {
             return Err("invalid process identifier");
@@ -127,7 +196,9 @@ impl Portal {
                 self.exits.borrow_mut().remove(&pid);
                 return Ok(status);
             }
-            if self.connection.is_closed() { return Err("lost portal"); }
+            if self.connection.is_closed() {
+                return Err("lost portal");
+            }
             glib::MainContext::default().iteration(true);
         }
     }
@@ -139,26 +210,31 @@ mod tests {
 
     #[test]
     fn only_filtered_bus() {
-        for bad in ["", "autolaunch:", "tcp:host=localhost", "unix:abstract=anything",
-                    "unix:path=/run/flatpak/bus;autolaunch:"] {
+        for bad in [
+            "",
+            "autolaunch:",
+            "tcp:host=localhost",
+            "unix:abstract=anything",
+            "unix:path=/run/flatpak/bus;autolaunch:",
+        ] {
             assert!(address(bad).is_err());
         }
     }
     #[test]
     fn incompatible_portal_is_fatal() {
-        assert!(compatible(2,true).is_err());
-        assert!(compatible(8,false).is_err());
-        assert!(compatible(3,true).is_ok());
+        assert!(compatible(2, true).is_err());
+        assert!(compatible(8, false).is_err());
+        assert!(compatible(3, true).is_ok());
     }
     #[test]
     fn fixed_profiles() {
-        assert_eq!(flags(Role::Ui,true,false), Ok((29,5)));
-        assert_eq!(flags(Role::Cpu,true,true), Ok((29,0)));
-        assert_eq!(flags(Role::Gpu,false,true), Ok((29,4)));
-        assert_eq!(flags(Role::Transfer,true,false), Ok((21,0)));
-        assert!(flags(Role::Transfer,false,false).is_err());
-        assert!(flags(Role::Transfer,true,true).is_err());
-        assert!(flags(Role::Cpu,true,false).is_err());
-        assert!(flags(Role::Ui,true,true).is_err());
+        assert_eq!(flags(Role::Ui, true, false), Ok((29, 5)));
+        assert_eq!(flags(Role::Cpu, true, true), Ok((29, 0)));
+        assert_eq!(flags(Role::Gpu, false, true), Ok((29, 4)));
+        assert_eq!(flags(Role::Transfer, true, false), Ok((21, 0)));
+        assert!(flags(Role::Transfer, false, false).is_err());
+        assert!(flags(Role::Transfer, true, true).is_err());
+        assert!(flags(Role::Cpu, true, false).is_err());
+        assert!(flags(Role::Ui, true, true).is_err());
     }
 }

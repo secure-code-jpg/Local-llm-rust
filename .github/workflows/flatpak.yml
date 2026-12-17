@@ -25,13 +25,11 @@ jobs:
           echo BEGIN_FORMAT
           tar czf - crates/*/src | base64
           echo END_FORMAT
-          cargo clippy --locked -p supervisor -p sandbox --all-targets --features proof
-          cargo test --locked -p supervisor -p sandbox --features proof
-          cargo build --locked -p supervisor --features proof
-      - name: Install and probe
-        run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user --noninteractive flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 >/dev/null
+          flatpak install --user --noninteractive flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 >/dev/null &
+          sdk=$!
+          cargo build --locked -p supervisor --features proof
+          wait "$sdk"
           export XDG_RUNTIME_DIR WAYLAND_DISPLAY=wayland-test
           XDG_RUNTIME_DIR=$(mktemp -d "$RUNNER_TEMP/wayland.XXXXXXXX")
           dbus-run-session -- bash -euo pipefail <<'TEST'

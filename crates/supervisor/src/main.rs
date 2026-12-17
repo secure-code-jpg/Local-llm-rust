@@ -1,9 +1,9 @@
+mod portal;
 #[cfg(feature = "proof")]
 mod proof;
-mod portal;
-use std::{env, fs::File, process::ExitCode};
-use sandbox::{Result, Role};
 use portal::Portal;
+use sandbox::{Result, Role};
+use std::{env, fs::File, process::ExitCode};
 
 fn run() -> Result<()> {
     sandbox::enter(Role::Bootstrap)?;
@@ -22,9 +22,14 @@ fn run() -> Result<()> {
     #[cfg(not(feature = "proof"))]
     {
         let input = File::open("/dev/null").map_err(|_| "cannot open stdin")?;
-        let output = File::options().write(true).open("/dev/null").map_err(|_| "cannot open stdout")?;
+        let output = File::options()
+            .write(true)
+            .open("/dev/null")
+            .map_err(|_| "cannot open stdout")?;
         let pid = portal.spawn(Role::Ui, input, output, None)?;
-        if portal.wait(pid)? != 0 { return Err("isolated window failed"); }
+        if portal.wait(pid)? != 0 {
+            return Err("isolated window failed");
+        }
         Ok(())
     }
 }

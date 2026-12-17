@@ -10,7 +10,13 @@ pub(super) fn start() -> io::Result<()> {
         .collect::<io::Result<Vec<_>>>()?;
     for path in slots {
         let name = path.file_name().and_then(|s| s.to_str());
-        if !matches!(name, Some("0" | "1" | "2")) && match path.symlink_metadata() { Ok(_) => true, Err(e) if e.kind() == io::ErrorKind::NotFound => false, Err(e) => return Err(e) } {
+        if !matches!(name, Some("0" | "1" | "2"))
+            && match path.symlink_metadata() {
+                Ok(_) => true,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+                Err(e) => return Err(e),
+            }
+        {
             return Err(io::Error::other("unexpected inherited descriptor"));
         }
     }

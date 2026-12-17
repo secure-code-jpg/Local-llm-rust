@@ -1,5 +1,5 @@
-use std::{env, fs, path::Path};
 use crate::Result;
+use std::{env, fs, path::Path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -16,7 +16,10 @@ fn value<'a>(info: &'a str, section: &str, key: &str) -> &'a str {
     for line in info.lines() {
         if line.starts_with('[') {
             inside = line == section;
-        } else if inside && let Some((k,v)) = line.split_once('=') && k == key {
+        } else if inside
+            && let Some((k, v)) = line.split_once('=')
+            && k == key
+        {
             return v.trim_end_matches(';');
         }
     }
@@ -39,9 +42,13 @@ pub fn context(role: Role) -> Result<()> {
     if child != (value(&info, "[Instance]", "sandbox") == "true") {
         return Err("unexpected sandbox mode");
     }
-    if child && (Path::new("/run/flatpak/bus").try_exists().unwrap_or(true)
-        || Path::new("/run/dbus/system_bus_socket").try_exists().unwrap_or(true)
-        || env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some()) {
+    if child
+        && (Path::new("/run/flatpak/bus").try_exists().unwrap_or(true)
+            || Path::new("/run/dbus/system_bus_socket")
+                .try_exists()
+                .unwrap_or(true)
+            || env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some())
+    {
         return Err("bus exposed");
     }
     if !child && value(&info, "[Instance]", "session-bus-proxy") != "true" {
@@ -58,7 +65,13 @@ pub fn context(role: Role) -> Result<()> {
         return Err("unexpected filesystem or features");
     }
     if child {
-        if field("shared") != if role == Role::Transfer { "network" } else { "" } {
+        if field("shared")
+            != if role == Role::Transfer {
+                "network"
+            } else {
+                ""
+            }
+        {
             return Err("unexpected network or IPC grant");
         }
         if env::var_os("DISPLAY").is_some() || display != env::var_os("WAYLAND_DISPLAY").is_some() {
