@@ -10,5 +10,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+local-llm-core = { path = "../core" }
 sandbox = { path = "../sandbox" }
 eframe = { version = "=0.38.1", default-features = false, features = ["wayland", "glow", "default_fonts"] }
