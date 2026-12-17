@@ -22,9 +22,9 @@ modules:
       - rustc --version
       - cargo build --frozen --release --package local-llm
       - install -Dm755 target/release/local-llm /app/bin/local-llm
-      - install -Dm644 io.github.secure_code_jpg.LocalLlm.desktop /app/share/applications/${FLATPAK_ID}.desktop
-      - install -Dm644 io.github.secure_code_jpg.LocalLlm.metainfo.xml /app/share/metainfo/${FLATPAK_ID}.metainfo.xml
-      - install -Dm644 io.github.secure_code_jpg.LocalLlm.svg /app/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg
+      - install -Dm644 -t /app/share/applications io.github.secure_code_jpg.LocalLlm.desktop
+      - install -Dm644 -t /app/share/metainfo io.github.secure_code_jpg.LocalLlm.metainfo.xml
+      - install -Dm644 -t /app/share/icons/hicolor/scalable/apps io.github.secure_code_jpg.LocalLlm.svg
       - install -Dm644 LICENSE /app/share/licenses/local-llm/LICENSE
     sources:
       - type: file

@@ -1,6 +1,7 @@
 """Installed B1 smoke checks. Run in an isolated test session with Wayland."""
 import configparser
 import os
+from pathlib import Path
 import re
 import signal
 import subprocess
@@ -96,6 +97,17 @@ def main():
         ["flatpak", "info", "--user", "--show-metadata", APP], text=True, timeout=10
     )
     check_permissions(info)
+    location = subprocess.check_output(
+        ["flatpak", "info", "--user", "--show-location", APP], text=True, timeout=10
+    ).strip()
+    share = Path(location) / "files/share"
+    for asset in (
+        share / "applications" / f"{APP}.desktop",
+        share / "metainfo" / f"{APP}.metainfo.xml",
+        share / "icons/hicolor/scalable/apps" / f"{APP}.svg",
+    ):
+        if not asset.is_file() or not asset.stat().st_size:
+            raise RuntimeError(f"Missing installed asset {asset.name}")
     check_no_display()
     check_window()
     print("B1: metadata, Wayland refusal and offline surface commit passed")

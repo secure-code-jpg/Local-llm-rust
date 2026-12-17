@@ -26,7 +26,7 @@ Prefer the smallest feature set. No async service runtime, browser, GPU monitori
 
 ## Build the preview
 
-Use a clean Linux checkout with Git, rustup, pkg-config, Wayland and xkbcommon development files, Flatpak, flatpak-builder, desktop-file-utils, elfutils, AppStream and Python 3. The [workflow](../.github/workflows/flatpak.yml) lists the Ubuntu packages. CI uses Weston for an isolated headless Wayland session.
+Use a clean Linux checkout with Git, rustup, pkg-config, Wayland and xkbcommon development files, Flatpak, flatpak-builder, desktop-file-utils, elfutils, the SVG loader (librsvg2-common on Ubuntu), AppStream and Python 3. The [workflow](../.github/workflows/flatpak.yml) lists the Ubuntu packages. CI uses Weston for an isolated headless Wayland session.
 
 ### Connected preparation
 
