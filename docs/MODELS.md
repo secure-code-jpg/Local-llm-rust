@@ -21,6 +21,19 @@ The 2026-12-17 snapshot uses the file-history commit, displayed artifact SHA-256
 4. Only the supervisor can write the private model store. Use owner-only directories, generated names, exclusive temp files, no symlinks or traversal, regular-file checks, one writer and atomic rename. Never modify a mapped file in place. Delete only the exact selected artifact after worker exit.
 5. Verify a cold file before first use in a session. Reuse verification in that session only for the unchanged object under exclusive app ownership. Tie the record to digest, device, inode, size, change and modification times. Check before and after hashing and before handoff. Invalidate on changes or uncertainty. Avoid holding open weight mappings outside the engine. Test replacement during verification and handoff.
 
+## Step 05 review · 2026-12-17
+
+All four raw LFS pointers at the catalog revisions matched their listed byte counts and SHA-256 values. [Offline copies](../catalog/pointers) are named by preset and commit. The Rust build script checks them against the strict catalog and approved publisher, upstream and filename combinations. No build fetches model metadata. Full payload verification remains a separate authorized test.
+
+| Preset | Upstream license evidence | Conversion evidence |
+| --- | --- | --- |
+| Fast | [Qwen 0.8B license](https://huggingface.co/Qwen/Qwen3.5-0.8B/blob/2fc06364715b967f1860aea9cf38778875588b17/LICENSE) | [Unsloth card](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/blob/ed4bdcdbcce9f095bb49e8759176c64e45fa294b/README.md) |
+| Search | [Menlo Lucy card](https://huggingface.co/Menlo/Lucy/blob/373496db6fedb42a5c99098b603b4253ec7137bf/README.md) and [Qwen3 1.7B license](https://huggingface.co/Qwen/Qwen3-1.7B/blob/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e/LICENSE) | [Pinned quantization note](https://huggingface.co/mradermacher/Lucy-GGUF/blob/179aa49f70c3610a826e107c30d39b588a13bc9a/README.md) and [later converter card](https://huggingface.co/mradermacher/Lucy-GGUF/blob/18701fdd51e6bdb678d13edfcb577630a532715a/README.md) |
+| Medium | [Qwen 4B license](https://huggingface.co/Qwen/Qwen3.5-4B/blob/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/LICENSE) | [Unsloth card](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/blob/720bb031aae5488eae5d6a78768e6d826662b2ae/README.md) |
+| Large | [Qwen 9B license](https://huggingface.co/Qwen/Qwen3.5-9B/blob/c202236235762e1c871ad0ccb60c8ee5ba337b9a/LICENSE) | [Unsloth card](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/blob/99a1b2185534379e6e8b5ec869da25d3e7b3f73c/README.md) |
+
+The Qwen licenses and Unsloth cards identify Apache-2.0. Menlo identifies Lucy as an Apache-2.0 derivative of Qwen3-1.7B. The pinned mradermacher note credits Menlo but omits terms. The later card identifies the same base and Apache-2.0. The artifact revision is unchanged. These are third-party quantizations. No weights ship with the app. Before redistributing any weights, include the applicable license, retain required attribution and notices and identify modifications.
+
 ## Engine ownership
 
 - Generate bindings from the same headers used to compile the pinned [llama.cpp C API](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/include/llama.h). Wrap handles in single-owner Rust types. Keep model, context, sampler and callback state on their owning worker threads. Drain work before teardown. Never pass pointers over IPC.
