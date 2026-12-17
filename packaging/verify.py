@@ -40,6 +40,15 @@ def check_no_display():
         raise RuntimeError("Missing Wayland must fail at the session check")
 
 
+def check_direct_launch():
+    result = subprocess.run(
+        [*RUN, "--command=local-llm-ui", APP],
+        timeout=12, capture_output=True, text=True,
+    )
+    if result.returncode != 1 or "unexpected sandbox mode" not in result.stderr:
+        raise RuntimeError("UI must reject direct launch outside the portal sandbox")
+
+
 def presented(trace):
     if f'set_app_id("{APP}")' not in trace:
         return False
@@ -62,17 +71,24 @@ def report_ci_baseline():
         print(f"Headless UI RSS after first frame + 1s: {sample} KiB")
 
 
-def check_window():
+def check_window(run):
     # Only retain a temporary client trace. Never print a raw trace in CI.
     with tempfile.TemporaryFile() as trace:
         proc = subprocess.Popen(
-            [*RUN, "--env=WAYLAND_DEBUG=client", APP],
+            [*run, "--env=WAYLAND_DEBUG=client", APP],
             start_new_session=True, stderr=trace, stdout=subprocess.DEVNULL,
         )
         try:
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 if proc.poll() is not None:
+                    messages = os.pread(trace.fileno(), 2**20, 0)
+                    for reason in (b"Window isolation failed", b"isolated window failed",
+                                   b"incompatible portal", b"cannot connect to filtered bus",
+                                   b"app already running", b"portal rejected spawn",
+                                   b"could not open its Wayland window"):
+                        if reason in messages:
+                            raise RuntimeError(reason.decode())
                     raise RuntimeError(f"Wayland preview exited with status {proc.returncode}")
                 data = os.pread(trace.fileno(), 2**20, 0).decode(errors="replace")
                 if presented(data):
@@ -108,8 +124,12 @@ def main():
     ):
         if not asset.is_file() or not asset.stat().st_size:
             raise RuntimeError(f"Missing installed asset {asset.name}")
+    if {file.name for file in (share.parent / "bin").iterdir()} != {"local-llm", "local-llm-ui"}:
+        raise RuntimeError("Unexpected release executables")
     check_no_display()
-    check_window()
+    check_direct_launch()
+    check_window(RUN)
+    check_window(["flatpak", "run", "--user"])
     print("B1: metadata, Wayland refusal and offline surface commit passed")
 
 

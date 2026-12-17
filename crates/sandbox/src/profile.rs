@@ -43,10 +43,16 @@ pub fn context(role: Role) -> Result<()> {
         return Err("unexpected sandbox mode");
     }
     if child {
-        if Path::new("/run/flatpak/bus").try_exists().map_err(|_| "cannot check session bus")? {
+        if Path::new("/run/flatpak/bus")
+            .try_exists()
+            .map_err(|_| "cannot check session bus")?
+        {
             return Err("session bus exposed");
         }
-        if Path::new("/run/dbus/system_bus_socket").try_exists().map_err(|_| "cannot check system bus")? {
+        if Path::new("/run/dbus/system_bus_socket")
+            .try_exists()
+            .map_err(|_| "cannot check system bus")?
+        {
             return Err("system bus exposed");
         }
         if env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() {

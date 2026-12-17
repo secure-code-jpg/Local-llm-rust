@@ -69,6 +69,7 @@ def main():
     if subprocess.check_output([*override, "--show", APP]).strip():
         raise RuntimeError("Use a fresh proof profile")
     reject("--no-session-bus")
+    reject("--nodevice=dri", error=b"unexpected device grants")
     sender, receiver = socket.socketpair()
     with sender, receiver:
         reject(exit_code=77, stdin=receiver)
