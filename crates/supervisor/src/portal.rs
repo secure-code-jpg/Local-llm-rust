@@ -39,6 +39,11 @@ fn address(value: &str) -> Result<&'static str> {
     }
 }
 
+fn valid_display(name: &str) -> bool {
+    name.starts_with("wayland-") && (9..=80).contains(&name.len()) &&
+        name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+}
+
 fn compatible(version: u32, unix_fds: bool) -> Result<()> {
     if version < 3 || !unix_fds {
         return Err("incompatible portal");
@@ -152,8 +157,14 @@ impl Portal {
             options.insert("sandbox-expose-fd-ro", vec![fd].to_variant());
         }
         let mut env = BTreeMap::<&str, &str>::new();
-        if role == Role::Ui && std::env::var("WAYLAND_DEBUG").as_deref() == Ok("client") {
-            env.insert("WAYLAND_DEBUG", "client");
+        let display;
+        if role == Role::Ui {
+            display = std::env::var("WAYLAND_DISPLAY").map_err(|_| "missing Wayland socket")?;
+            if !valid_display(&display) { return Err("invalid Wayland socket name"); }
+            env.insert("WAYLAND_DISPLAY", display.as_str());
+            if std::env::var("WAYLAND_DEBUG").as_deref() == Ok("client") {
+                env.insert("WAYLAND_DEBUG", "client");
+            }
         }
         let args = (
             b"/\0".to_vec(),

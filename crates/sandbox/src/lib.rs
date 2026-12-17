@@ -96,7 +96,7 @@ fn apply(role: Option<Role>) -> Result<()> {
 /// Called before logging. Exit silently if standard descriptors aren't trustworthy.
 pub fn enter(role: Role) -> Result<()> {
     if os::start().is_err() {
-        std::process::exit(1);
+        std::process::exit(77);
     }
     apply(Some(role))?;
     probe(role)
@@ -144,4 +144,34 @@ pub fn pin(path: &std::path::Path) -> Result<std::fs::File> {
         return Err("regular file required");
     }
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsynchronized_filters_fail_closed() {
+        // A sibling thread with its own filter tree makes TSYNC impossible.
+        let (ready, rx) = std::sync::mpsc::sync_channel(0);
+        let (stop, done) = std::sync::mpsc::sync_channel(0);
+        let thread = std::thread::spawn(move || {
+            let mut filter = ScmpFilterContext::new(ScmpAction::Allow).unwrap();
+            filter.add_rule(DENY, syscall("socket").unwrap()).unwrap();
+            filter.load().unwrap();
+            ready.send(()).unwrap();
+            let _ = done.recv();
+        });
+        rx.recv().unwrap();
+        let result = seal();
+        stop.send(()).unwrap();
+        thread.join().unwrap();
+        assert_eq!(result, Err("seccomp load"));
+    }
+
+    #[test]
+    fn directories_and_symlinks_are_not_models() {
+        assert!(pin(std::path::Path::new("/tmp")).is_err());
+        assert!(pin(std::path::Path::new("/proc/self/exe")).is_err());
+    }
 }

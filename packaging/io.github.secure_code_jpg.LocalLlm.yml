@@ -20,8 +20,9 @@ modules:
         CARGO_NET_OFFLINE: 'true'
     build-commands:
       - rustc --version
-      - cargo build --frozen --release --package local-llm
-      - install -Dm755 target/release/local-llm /app/bin/local-llm
+      - cargo build --frozen --release --workspace
+      - install -Dm755 target/release/supervisor /app/bin/local-llm
+      - install -Dm755 target/release/local-llm /app/bin/local-llm-ui
       - install -Dm644 -t /app/share/applications io.github.secure_code_jpg.LocalLlm.desktop
       - install -Dm644 -t /app/share/metainfo io.github.secure_code_jpg.LocalLlm.metainfo.xml
       - install -Dm644 -t /app/share/icons/hicolor/scalable/apps io.github.secure_code_jpg.LocalLlm.svg
@@ -34,8 +35,8 @@ modules:
       - type: file
         path: ../LICENSE
       - type: dir
-        path: ../crates/ui
-        dest: crates/ui
+        path: ../crates
+        dest: crates
       - type: dir
         path: ../vendor
         dest: vendor

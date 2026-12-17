@@ -55,11 +55,11 @@ def report_ci_baseline():
     if os.environ.get("GITHUB_ACTIONS") != "true":
         return
     sample = subprocess.run(
-        ["ps", "-C", "local-llm", "-o", "rss="],
+        ["ps", "-C", "local-llm-ui", "-o", "rss="],
         capture_output=True, text=True, timeout=3,
     ).stdout.strip()
     if sample.isdecimal():
-        print(f"Headless preview RSS after first frame + 1s: {sample} KiB")
+        print(f"Headless UI RSS after first frame + 1s: {sample} KiB")
 
 
 def check_window():

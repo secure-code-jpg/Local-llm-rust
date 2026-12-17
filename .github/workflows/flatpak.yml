@@ -29,6 +29,8 @@ jobs:
           flatpak install --user --noninteractive flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 >/dev/null &
           sdk=$!
           cargo build --locked -p supervisor --features proof
+          cargo test --quiet --locked -p supervisor -p sandbox --features proof
+          cargo clippy --quiet --locked -p supervisor -p sandbox --all-targets --features proof
           wait "$sdk"
           export XDG_RUNTIME_DIR WAYLAND_DISPLAY=wayland-test
           XDG_RUNTIME_DIR=$(mktemp -d "$RUNNER_TEMP/wayland.XXXXXXXX")

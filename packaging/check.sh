@@ -14,6 +14,8 @@ offline() {
 }
 offline clippy --workspace --all-targets -- -D warnings
 offline test --workspace
+offline clippy -p supervisor --all-targets --features proof -- -D warnings
+offline test -p supervisor --features proof
 graph=$(offline tree --workspace --edges normal,build --prefix none --format '{p} {f}')
 if printf '%s\n' "$graph" | grep -Eq '^(wgpu(-core)?|x11(-dl)?|x11rb|xkbcommon-dl-x11) |^(eframe|winit|glutin|glutin-winit|egui-winit) [^ ]+ (.*,)?(x11|glx)(,|$)'; then
     echo "Unexpected X11 or wgpu dependency" >&2

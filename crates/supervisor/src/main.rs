@@ -16,7 +16,14 @@ fn run() -> Result<()> {
     let directory = env::var_os("XDG_DATA_HOME").ok_or("app storage unavailable")?;
     let lock = File::open(directory).map_err(|_| "cannot access app directory")?;
     lock.try_lock().map_err(|_| "app already running")?;
+    #[cfg(feature = "proof")]
+    let (test, thread) = proof::before_seal();
     let portal = Portal::connect()?;
+    #[cfg(feature = "proof")]
+    {
+        test.send(()).map_err(|_| "seal thread")?;
+        thread.join().map_err(|_| "seal probe panicked")??;
+    }
     #[cfg(feature = "proof")]
     return proof::run(&portal);
     #[cfg(not(feature = "proof"))]
