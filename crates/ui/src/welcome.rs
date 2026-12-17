@@ -76,6 +76,7 @@ pub struct App {
     confirm: Option<usize>,
     focus_editor: bool,
     last_focus: Option<bool>,
+    title: &'static str,
 }
 
 impl App {
@@ -117,6 +118,7 @@ impl App {
             confirm: None,
             focus_editor: false,
             last_focus: None,
+            title: "",
         }
     }
     fn navigate(&mut self, tab: usize) {
@@ -176,17 +178,26 @@ impl App {
                 let editor = egui::Id::unique("draft");
                 let focused = ui.ctx().memory(|m| m.has_focus(editor));
                 // consume_key also matches extra Shift/Alt modifiers.
-                let enter = focused && ui.ctx().input_mut(|i| {
-                    let mut send=false;
-                    i.events.retain(|event|{
-                        if let egui::Event::Key{key:Key::Enter, pressed:true,repeat,modifiers,..}=event && modifiers.is_none(){
-                            send |= !repeat;
-                            return false;
-                        }
-                        true
+                let enter = focused
+                    && ui.ctx().input_mut(|i| {
+                        let mut send = false;
+                        i.events.retain(|event| {
+                            if let egui::Event::Key {
+                                key: Key::Enter,
+                                pressed: true,
+                                repeat,
+                                modifiers,
+                                ..
+                            } = event
+                                && modifiers.is_none()
+                            {
+                                send |= !repeat;
+                                return false;
+                            }
+                            true
+                        });
+                        send
                     });
-                    send
-                });
                 let response = ui.add(
                     TextEdit::multiline(&mut self.draft)
                         .id(editor)
@@ -289,7 +300,13 @@ impl App {
     }
     fn models(&mut self, ui: &mut Ui, s: &mut Session, now: Duration) {
         ui.heading("Models");
-        hint(ui, format!("Ctrl+D downloads or resumes {} in this demo.",NAMES[self.selected]));
+        hint(
+            ui,
+            format!(
+                "Ctrl+D downloads or resumes {} in this demo.",
+                NAMES[self.selected]
+            ),
+        );
         hint(
             ui,
             "Simulated downloads only. No files are written or fetched.",
@@ -362,7 +379,10 @@ impl App {
     }
     fn settings(&mut self, ui: &mut Ui, s: &mut Session) {
         ui.heading("Settings");
-        hint(ui,"Ctrl+1 Chat    Ctrl+2 Models    Ctrl+3 Settings    Esc Stop");
+        hint(
+            ui,
+            "Ctrl+1 Chat    Ctrl+2 Models    Ctrl+3 Settings    Esc Stop",
+        );
         hint(
             ui,
             "Preview preferences last until you close the window. No inference or web requests.",
@@ -414,11 +434,17 @@ impl App {
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         let focus = ctx.input(|i| {
-            let v=i.viewport();
-            if v.minimized==Some(true) {Some(false)}else{v.focused}
+            let v = i.viewport();
+            if v.minimized == Some(true) {
+                Some(false)
+            } else {
+                v.focused
+            }
         });
-        if focus == self.last_focus {return;}
-        self.last_focus=focus;
+        if focus == self.last_focus {
+            return;
+        }
+        self.last_focus = focus;
         if let Some(focus) = focus {
             let mut s = self.session.0.lock().unwrap();
             if s.background == focus {
@@ -433,7 +459,7 @@ impl eframe::App for App {
 }
 
 impl App {
-    fn render(&mut self,ui:&mut Ui){
+    fn render(&mut self, ui: &mut Ui) {
         let shared = self.session.clone();
         let mut s = shared.0.lock().unwrap();
         let now = self.start.elapsed();
@@ -443,8 +469,13 @@ impl App {
                 self.navigate(index);
             }
         }
-        if self.tab==1 && !self.prefs.locked && ui.ctx().input_mut(|i|i.consume_key(Modifiers::CTRL,Key::D)){
-            s.start(self.selected,now);
+        if self.tab == 1
+            && !self.prefs.locked
+            && ui
+                .ctx()
+                .input_mut(|i| i.consume_key(Modifiers::CTRL, Key::D))
+        {
+            s.start(self.selected, now);
         }
         if ui
             .ctx()
@@ -529,6 +560,22 @@ impl App {
                     });
                 }
             });
+        let title = if s.transfer.is_some() {
+            "Downloading"
+        } else if s.busy() {
+            s.status()
+        } else if s.unloaded {
+            "Unloaded"
+        } else if self.tab == 0 && s.loaded.is_some() {
+            "Ready"
+        } else {
+            ["Chat", "Models", "Settings"][self.tab]
+        };
+        if title != self.title {
+            self.title = title;
+            let name = format!("Local LLM · {title}");
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Title(name));
+        }
         if before != s.deadline() {
             shared.1.notify_one();
         }
@@ -547,35 +594,60 @@ mod tests {
     use super::*;
     use egui::Event;
     fn key(key: Key, modifiers: Modifiers) -> Event {
-        Event::Key {key,physical_key: None,pressed:true,repeat:false,modifiers}
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
     }
     #[test]
-    fn keyboard_flow_at_minimum_width(){
-        let ctx=egui::Context::default();
-        let mut app=App::new(ctx.clone());
-        let frame=|app:&mut App,events| {
-            let input=egui::RawInput {events,screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(360.,440.))),..Default::default()};
-            let _=ctx.run_ui(input,|ui|app.render(ui));
+    fn keyboard_flow_at_minimum_width() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(ctx.clone());
+        let frame = |app: &mut App, events| {
+            let input = egui::RawInput {
+                events,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(360., 440.),
+                )),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| app.render(ui));
+            output.textures_delta.clear();
         };
-        frame(&mut app,vec![]);
-        frame(&mut app,vec![key(Key::Num2,Modifiers::CTRL)]);
-        assert_eq!(app.tab,1);
-        frame(&mut app,vec![key(Key::D,Modifiers::CTRL)]);
+        frame(&mut app, vec![]);
+        frame(&mut app, vec![key(Key::Num2, Modifiers::CTRL)]);
+        assert_eq!(app.tab, 1);
+        frame(&mut app, vec![key(Key::D, Modifiers::CTRL)]);
         {
-            let mut session=app.session.0.lock().unwrap();
+            let mut session = app.session.0.lock().unwrap();
             assert!(session.transfer.is_some());
-            while let Some(at)=session.deadline(){session.tick(at);}
+            while let Some(at) = session.deadline() {
+                session.tick(at);
+            }
         }
-        frame(&mut app,vec![key(Key::Num3,Modifiers::CTRL)]);
-        assert_eq!(app.tab,2);
-        frame(&mut app,vec![key(Key::Num1,Modifiers::CTRL)]);
-        frame(&mut app,vec![Event::Text("Hello".to_owned())]);
-        frame(&mut app,vec![key(Key::Enter,Modifiers::SHIFT)]);
-        assert_eq!(app.draft,"Hello\n");
-        frame(&mut app,vec![Event::Key{key:Key::Enter,physical_key:None,pressed:false,repeat:false,modifiers:Modifiers::NONE}]);
-        frame(&mut app,vec![key(Key::Enter,Modifiers::NONE)]);
-        assert_eq!(app.session.0.lock().unwrap().turns.len(),1);
-        frame(&mut app,vec![key(Key::Escape,Modifiers::NONE)]);
+        frame(&mut app, vec![key(Key::Num3, Modifiers::CTRL)]);
+        assert_eq!(app.tab, 2);
+        frame(&mut app, vec![key(Key::Num1, Modifiers::CTRL)]);
+        frame(&mut app, vec![Event::Text("Hello".to_owned())]);
+        frame(&mut app, vec![key(Key::Enter, Modifiers::SHIFT)]);
+        assert_eq!(app.draft, "Hello\n");
+        frame(
+            &mut app,
+            vec![Event::Key {
+                key: Key::Enter,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        frame(&mut app, vec![key(Key::Enter, Modifiers::NONE)]);
+        assert_eq!(app.session.0.lock().unwrap().turns.len(), 1);
+        frame(&mut app, vec![key(Key::Escape, Modifiers::NONE)]);
         assert!(!app.session.0.lock().unwrap().busy());
     }
 }

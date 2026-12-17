@@ -2,11 +2,18 @@
 
 A small, local chat client for Linux, planned with Codex. The design uses Rust and egui on Wayland, with llama.cpp for inference and Vulkan for GPU acceleration. Flatpak is the only distribution target.
 
-**Step 02 preview.** A restricted supervisor opens the static welcome window in a separate offline Flatpak sandbox. Use Flatpak 1.18.6 with the v8 spawn portal. Chat, inference, downloads, search and automatic unload are still planned. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
+**Step 04 · Interactive demo.** Explore Chat, Models and Settings with simulated downloads and replies. Everything stays in memory for this session. No weights, inference, web requests or saved conversations yet. Use Flatpak 1.18.6 with the v8 spawn portal. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
+
+## Try the demo
+
+1. Press **Ctrl+2** for Models, then **Ctrl+D** to simulate downloading the selected preset. Try interrupting and resuming a download. Wait for verification.
+2. Press **Ctrl+1** to focus the chat draft. Enter sends, Shift+Enter inserts a newline and Esc stops a reply. Use Tab and Space to reach and activate controls.
+3. Open Settings with **Ctrl+3**. Locking offline cancels the simulated transfer. The preview never contacts the example search endpoint.
+4. Leave a ready model unfocused for two minutes. Check that it stays unloaded when you return and your draft is intact.
 
 Run the installed preview offline with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm`. The preview makes no network requests. If isolation is unavailable, startup fails.
 
-## How it should work
+## Planned behavior with real models
 
 1. Open **Models** and download one of the four pinned GGUF files. No model downloads on first launch.
 2. In **Chat**, select a model and send a message. The first request loads it. Answers stream locally. Stop a response or unload the model at any time.
