@@ -64,6 +64,18 @@ The only direct Rust dependency is eframe 0.38.1 (MIT OR Apache-2.0), which supp
 
 The app ID is `io.github.secure_code_jpg.LocalLlm`. The complete runtime grants are `--socket=wayland`, `--device=dri` and `--share=network`. Revoke network access for preview runs as above. The [isolation design](../SECURITY.md) requires separate work before adding network or inference features.
 
+## Step 01 build inputs
+
+The [verified x86_64 build](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50129920138) used Rust 1.100.1 in the SDK. Its Freedesktop 26.08 commits are recorded below. Compare these with `flatpak info --user --show-commit NAME//26.08` before reproducing this build. Normal staging follows signed 26.08 updates.
+
+```text
+org.freedesktop.Platform 55c0997eecae4eeeb6701b6f95c830388eee17280bb4d9e48f5e50368200188b
+org.freedesktop.Sdk 70c90e913d4355dc4295e354e5ea9e163317782fbbf9795ece52f96079637dce
+org.freedesktop.Sdk.Extension.rust-stable 93b293587a9f7bb490c6ed51e8b2647a99e2065587ee368d99d53bb1f5560d72
+```
+
+CI prints the declared licenses in the Linux Cargo graph. The embedded fonts add OFL-1.1 and Ubuntu-font-1.0 terms. Include their notices and the third-party code notices in the release review. The preview is a development build.
+
 ## Later native builds
 
 Verify the [runtime Mesa extension](https://docs.flatpak.org/en/latest/extension.html) supplies the Vulkan driver. Never bundle host driver files.
