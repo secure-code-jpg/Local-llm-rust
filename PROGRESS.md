@@ -1,6 +1,6 @@
 # Progress
 
-**2 of 12 steps verified.** Step 03 is verified in isolation. The Step 01 Flatpak displays a static welcome screen. Next, [prove process isolation with dummy workers](PLAN.md#02--prove-isolation-before-adding-sensitive-inputs) before adding any model, user data or network request.
+**2 of 12 steps verified.** Step 03 is verified in isolation. Step 05 has offline fixture coverage. The Step 01 Flatpak displays a static welcome screen. Next, [prove process isolation with dummy workers](PLAN.md#02--prove-isolation-before-adding-sensitive-inputs) before adding any model, user data or network request.
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
@@ -8,7 +8,7 @@
 | 02 | Isolation | In progress | Real portal, socket and file denials |
 | 03 | State machine | Verified | [L1–L3](crates/core/tests/lifecycle.rs) and [frame tests](crates/core/tests/wire.rs) |
 | 04 | UI | Pending | Mock flow and compositor tests |
-| 05 | Catalog and storage | Pending | Digest, crash and storage tests |
+| 05 | Catalog and storage | In progress | M1–M3 pass locally. Confirm the read-only handoff inside the sandbox. |
 | 06 | Downloads | Pending | Transfer tests and verified artifact |
 | 07 | CPU | Pending | Offline inference and cancellation |
 | 08 | Vulkan | Pending | Real offload and fallback |
@@ -16,6 +16,13 @@
 | 10 | SearXNG | Pending | One-request capture and hostile-result tests |
 | 11 | Security and performance | Pending | Review and sanitized measurements |
 | 12 | Packaging | Pending | Reproducible install and release checklist |
+
+## Step 05 · 2026-12-17 · step-05/catalog-storage
+
+- **Delivered.** An offline [catalog and provenance review](docs/MODELS.md#step-05-review--2026-12-17), pinned descriptor handoff, single-writer atomic files, versioned settings and bounded opt-in transcripts. The preview has no storage calls, model parser or download path. Permissions are unchanged.
+- **Checks.** Verified the four raw pointer files at their pinned revisions. Staged locked sources, ran rustfmt, frozen workspace Clippy with warnings denied, 16 tests, desktop validation and the Wayland dependency check. No applicable advisory found for the storage graph in RustSec snapshot `79da0be5`.
+- **M1–M3.** Six storage tests cover catalog mutations, short, oversized and altered streams, simulated disk full and restart around replacement, writer contention, traversal, symlinks, inode swaps during hashing and handoff, cancellation, preferences, opt-in restart and deletion. The warm fixture skipped the digest loop. A writable mount was rejected. Only synthetic data was used.
+- **Next.** After Step 02, exercise a positive read-only portal bind with a tiny verified file, reject a different binding and confirm worker exit before deletion. The local runner lacks Flatpak and AppStream. Real model bytes, installed handoff and hardware performance remain unverified.
 
 ## Step 03 · 2026-12-17 · `step-03/state-machine`
 
