@@ -1,0 +1,33 @@
+name: Flatpak
+on:
+  push:
+    branches: [step-01/flatpak-shell, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out the sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve and report initial dependency pins
+        run: |
+          cargo generate-lockfile
+          echo "CARGO_LOCK_BEGIN"
+          gzip -nc Cargo.lock | base64 -w 160
+          echo "CARGO_LOCK_END"
+          cargo fmt --all -- --check || cargo fmt --all
+
+      - name: Test the Wayland build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev pkg-config
+          cargo test --locked --workspace
+          cargo clippy --locked --workspace --all-targets -- -D warnings
