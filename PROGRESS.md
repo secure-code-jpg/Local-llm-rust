@@ -1,13 +1,13 @@
 # Progress
 
-**2 of 12 steps verified.** The installed preview runs the UI in a separate offline sandbox. Next, [implement the deterministic state machine](PLAN.md#03--make-state-deterministic).
+**3 of 12 steps verified.** The preview runs in an offline sandbox. Next, [connect the UI to the state machine with a fake engine](PLAN.md#04--deliver-a-usable-ui-without-weights).
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
 | 01 | Flatpak skeleton | Verified | [B1 on GitHub Actions](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50129920138) |
 | 02 | Isolation | Verified | [Installed supervisor and synthetic worker checks](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181758792) |
-| 03 | State machine | Ready | Clock and stale-event tests |
-| 04 | UI | Pending | Mock flow and compositor tests |
+| 03 | State machine | Verified | [L1–L3](crates/core/tests/lifecycle.rs) and [frame tests](crates/core/tests/wire.rs) |
+| 04 | UI | Ready | Mock flow and compositor tests |
 | 05 | Catalog and storage | Pending | Digest, crash and storage tests |
 | 06 | Downloads | Pending | Transfer tests and verified artifact |
 | 07 | CPU | Pending | Offline inference and cancellation |
@@ -24,7 +24,14 @@
 - **Failure cases.** The tests cover missing portal access, incompatible portal capabilities, divergent seccomp filters, inherited sockets, malformed and role-confused messages, duplicate starts, worker exit reporting and loss of the supervisor with a stalled worker. Older Flatpak 1.14.6 failed the Wayland probe. The app requires v8 and CI builds Flatpak 1.18.6 for the test host.
 - **Release checks.** [Full CI at `34bb03be`](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181758792) passed formatting, Clippy, ten distinct Rust tests and installed checks. The 2,473,736-byte bundle opened on headless Weston with and without network sharing and refused missing Wayland. UI process RSS was 133,468–133,576 KiB one second after the first frame, excluding the supervisor. Weston logged a layer cleanup warning when the test stopped the compositor.
 - **Limits.** No physical GPU or Vulkan inference measurement. The proof uses synthetic bytes and a fixed-size test message. Model parsing, downloads, real prompts and search remain disabled. RustSec review of newly added packages found no affected version in the checked snapshot.
-- **Next.** Build the [step 03 state machine](PLAN.md#03--make-state-deterministic) with an injectable clock and tests for stale job IDs, cancellation and one-use grants.
+
+## Step 03 · 2026-12-17 · `step-03/state-machine`
+
+- **Core.** Added a pure Rust supervisor state machine with an injected clock, one engine, one transfer and one pending switch. See the [integration contract](docs/ARCHITECTURE.md#step-03-integration-contract). The preview remains unchanged.
+- **Evidence.** Seven core tests passed with locked, staged sources. L1–L3 cover the 120-second boundary, refocus, stale timers and tokens, switching, Stop and background completion at 180 seconds followed by shutdown at 300. Also checked one-use approvals, revocation, timeout races, deletion, exit ordering and malformed or role-confused frames.
+- **Resources.** An optimized x86_64 probe processed 100,000 synthetic plain token frames with borrowed text and reused buffers. State occupied 184 bytes inline, excluding strings and buffers. No model, GPU or installed-app measurements were taken.
+- **Dependencies.** Reviewed the new pins against RustSec snapshot `79da0be`. serde_json 1.0.157 includes the fix for RUSTSEC-2026-0649. No new Flatpak grants.
+- **Next.** Integrate the core with the UI in Step 04 and verify focus events and timer delivery.
 
 ## Step 01 · 2026-12-17 · [PR #1](https://github.com/secure-code-jpg/Local-llm-rust/pull/1)
 

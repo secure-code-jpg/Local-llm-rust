@@ -68,6 +68,8 @@ The supervisor uses gio 0.22.11 (MIT) for the filtered D-Bus connection and Unix
 
 The app ID is `io.github.secure_code_jpg.LocalLlm`. The complete runtime grants are `--socket=wayland`, `--device=dri` and `--share=network`. The release build installs only the supervisor and UI. The `proof` feature is reserved for a [disposable test installation](TESTING.md#installed-isolation-checks). Never include it in a distributed build.
 
+The separate core library uses serde 1.0.230 with derive and serde_json 1.0.157 (both MIT OR Apache-2.0) for bounded typed frames. The new transitive pins are itoa 1.0.19 (MIT OR Apache-2.0) and zmij 1.0.23 (MIT). The Flatpak stages the crate so Cargo can resolve the workspace offline. The welcome screen has no dependency on it.
+
 ## Step 01 build inputs
 
 The [verified x86_64 build](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50129920138) used Rust 1.100.1 in the SDK. Its Freedesktop 26.08 commits are recorded below. Compare these with `flatpak info --user --show-commit NAME//26.08` before reproducing this build. Normal staging follows signed 26.08 updates.
