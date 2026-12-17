@@ -47,7 +47,7 @@ pub fn generate(json: &str, pointers: &Path) -> io::Result<String> {
         return Err(io::ErrorKind::InvalidData.into());
     }
 
-    // Fixed order matches ModelId. Never interpolate provider text as Rust syntax.
+    // Fixed order matches index(). Never interpolate provider text as Rust syntax.
     let approved = [
         (
             "fast",
@@ -133,7 +133,7 @@ pub fn generate(json: &str, pointers: &Path) -> io::Result<String> {
             )
             .map_err(|_| io::ErrorKind::InvalidData)?;
         }
-        table.push_str(&format!("Model {{ name: {name:?}, upstream: {upstream:?}, repository: {repository:?},
+        table.push_str(&format!("Artifact {{ name: {name:?}, upstream: {upstream:?}, repository: {repository:?},
             filename: {filename:?}, revision: {revision:?}, bytes: {bytes}, sha256: {digest:?},
             context_tokens: {context_tokens}, max_new_tokens: {max_new_tokens}, thinking: Thinking::{thinking} }},\n"));
     }

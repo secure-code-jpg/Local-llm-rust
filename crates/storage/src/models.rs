@@ -1,4 +1,4 @@
-use crate::{ModelId, files::Dir};
+use crate::{ModelId, artifact, files::Dir, index};
 use rustix::fs::{self, OFlags, StatVfsMountFlags};
 use sha2::{Digest, Sha256};
 use std::{
@@ -18,7 +18,7 @@ struct Pin {
 
 impl From<ModelId> for Pin {
     fn from(id: ModelId) -> Self {
-        let model = id.model();
+        let model = artifact(id);
         Self {
             bytes: model.bytes,
             sha256: model.sha256,
@@ -108,7 +108,7 @@ impl Models {
 
     /// Presence alone never authorizes loading.
     pub fn present(&self, id: ModelId) -> io::Result<bool> {
-        self.dir.exists(id.model().filename)
+        self.dir.exists(artifact(id).filename)
     }
 
     /// Consume exactly one approved stream. The supervisor owns cancellation and EOF.
@@ -117,8 +117,8 @@ impl Models {
     }
 
     fn publish(&mut self, id: ModelId, pin: Pin, source: impl Read) -> io::Result<()> {
-        self.verified[id as usize] = None;
-        self.dir.replace(id.model().filename, |file| {
+        self.verified[index(id)] = None;
+        self.dir.replace(artifact(id).filename, |file| {
             // Only the original, exclusive descriptor can write the staged object.
             file.set_permissions(Permissions::from_mode(0o400))?;
             pin.check(source, &mut *file, || false)?;
@@ -128,8 +128,8 @@ impl Models {
     }
 
     pub fn delete(&mut self, id: ModelId) -> io::Result<()> {
-        self.verified[id as usize] = None;
-        self.dir.delete(id.model().filename)
+        self.verified[index(id)] = None;
+        self.dir.delete(artifact(id).filename)
     }
 
     /// Keep the returned lease until the supervisor confirms worker exit.
@@ -147,9 +147,9 @@ impl Models {
         pin: Pin,
         mut cancelled: impl FnMut() -> bool,
     ) -> io::Result<Handoff<'_>> {
-        let cached = &mut self.verified[id as usize];
+        let cached = &mut self.verified[index(id)];
         let previous = cached.take();
-        let name = id.model().filename;
+        let name = artifact(id).filename;
         let path = self.dir.pin(name)?;
         let stamp = Stamp::read(&path, pin)?;
         if previous != Some(stamp) {
@@ -232,7 +232,7 @@ mod tests {
         let root = tempfile::tempdir()?;
         let data = File::open(root.path())?;
         let dir = root.path().join("models");
-        let path = dir.join(ID.model().filename);
+        let path = dir.join(artifact(ID).filename);
         let pending = dir.join(".pending-v1");
         let mut models = Models::open(&data)?;
         models.publish(ID, fixture(), GOOD)?;
@@ -242,7 +242,7 @@ mod tests {
             assert!(!pending.exists());
             assert_eq!(path.metadata()?.ino(), inode);
         }
-        let failed = models.dir.replace(ID.model().filename, |out| {
+        let failed = models.dir.replace(artifact(ID).filename, |out| {
             out.write_all(b"partial")?;
             Err(ErrorKind::StorageFull.into())
         });
@@ -272,7 +272,7 @@ mod tests {
     fn recheck_the_inode_during_hashing_and_at_handoff() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let mut models = Models::open(&File::open(root.path())?)?;
-        let path = root.path().join("models").join(ID.model().filename);
+        let path = root.path().join("models").join(artifact(ID).filename);
         let other = root.path().join("replacement");
         models.publish(ID, fixture(), GOOD)?;
         assert!(models.verify_pin(ID, fixture(), || true).is_err());

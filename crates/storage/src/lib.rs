@@ -1,16 +1,6 @@
 #![forbid(unsafe_code)]
 //! Supervisor-owned storage. No network, inference or UI dependencies.
-use serde::{Deserialize, Serialize};
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ModelId {
-    Fast,
-    Search,
-    #[default]
-    Medium,
-    Large,
-}
+pub use local_llm_core::Model as ModelId;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Thinking {
@@ -19,7 +9,7 @@ pub enum Thinking {
     ModelDefault,
 }
 
-pub struct Model {
+pub struct Artifact {
     pub name: &'static str,
     pub upstream: &'static str,
     pub repository: &'static str,
@@ -32,14 +22,19 @@ pub struct Model {
     pub thinking: Thinking,
 }
 
-static CATALOG: [Model; 4] = include!(concat!(env!("OUT_DIR"), "/models.rs"));
+static CATALOG: [Artifact; 4] = include!(concat!(env!("OUT_DIR"), "/models.rs"));
 
-impl ModelId {
-    pub const ALL: [Self; 4] = [Self::Fast, Self::Search, Self::Medium, Self::Large];
-
-    pub fn model(self) -> &'static Model {
-        &CATALOG[self as usize]
+fn index(id: ModelId) -> usize {
+    match id {
+        ModelId::Fast => 0,
+        ModelId::Search => 1,
+        ModelId::Medium => 2,
+        ModelId::Large => 3,
     }
+}
+
+pub fn artifact(id: ModelId) -> &'static Artifact {
+    &CATALOG[index(id)]
 }
 
 mod files;

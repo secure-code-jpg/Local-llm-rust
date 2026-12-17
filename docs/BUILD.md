@@ -60,11 +60,13 @@ After closing the app, run `python3 packaging/verify.py` in a disposable Wayland
 
 ## Dependency and permission scope
 
-The UI depends only on eframe 0.38.1 (MIT OR Apache-2.0), which supplies the window, egui and OpenGL rendering. Default features are off. Only `wayland`, `glow` and `default_fonts` are enabled. The check script rejects X11 and wgpu in the active Linux dependency tree. Cargo also locks packages for inactive features and other targets.
+The UI uses eframe 0.38.1 (MIT OR Apache-2.0), which supplies the window, egui and OpenGL rendering. Default features are off. Only `wayland`, `glow` and `default_fonts` are enabled. The check script rejects X11 and wgpu in the active Linux dependency tree. Cargo also locks packages for inactive features and other targets.
 
 The Step 05 supervisor storage library builds separately. It uses the versions above of serde (derive) and serde_json for strict catalog and state records, sha2 without default features for streaming SHA-256, and rustix (std, fs, process, rand) for Linux directory-relative operations, owner checks, read-only mount checks and OS-generated chat IDs. All offer MIT or Apache-2.0. Tests alone use tempfile 3.27.0 (MIT or Apache-2.0, default features off) for disposable roots. The Flatpak build stages the catalog, including the small pointer fixtures. It installs only the preview executable and its existing assets.
 
 The app ID is `io.github.secure_code_jpg.LocalLlm`. The complete runtime grants are `--socket=wayland`, `--device=dri` and `--share=network`. Revoke network access for preview runs as above. The [isolation design](../SECURITY.md) requires separate work before adding network or inference features.
+
+The separate core library uses serde 1.0.230 with derive and serde_json 1.0.157 (both MIT OR Apache-2.0) for bounded typed frames. The new transitive pins are itoa 1.0.19 (MIT OR Apache-2.0) and zmij 1.0.23 (MIT). The Flatpak stages the crate so Cargo can resolve the workspace offline. The welcome screen has no dependency on it.
 
 ## Step 01 build inputs
 

@@ -1142,6 +1142,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "local-llm-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2129,6 +2137,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 name = "storage"
 version = "0.1.0"
 dependencies = [
+ "local-llm-core",
  "rustix 1.1.6",
  "serde",
  "serde_json",

@@ -3,7 +3,7 @@
 mod catalog;
 
 use std::path::Path;
-use storage::ModelId;
+use storage::{ModelId::*, Settings, artifact};
 
 #[test]
 fn reviewed_pointers_and_catalog_are_one_offline_input() -> std::io::Result<()> {
@@ -11,10 +11,13 @@ fn reviewed_pointers_and_catalog_are_one_offline_input() -> std::io::Result<()> 
     let pointers = Path::new("../../catalog/pointers");
     catalog::generate(source, pointers)?;
     assert_eq!(
-        ModelId::ALL.map(|id| id.model().bytes).iter().sum::<u64>(),
+        [Fast, Search, Medium, Large]
+            .map(|id| artifact(id).bytes)
+            .iter()
+            .sum::<u64>(),
         10_061_386_784
     );
-    assert_eq!(ModelId::default().model().name, "Qwen3.5-4B");
+    assert_eq!(artifact(Settings::default().selected).name, "Qwen3.5-4B");
     for (field, value) in [
         ("id", "search"),
         ("revision", &"a".repeat(40)),

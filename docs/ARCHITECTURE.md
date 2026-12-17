@@ -57,6 +57,16 @@ Use separate anonymous pipes for each direction and role. Never pass an endpoint
 - Treat the sender's pipe as identity. The UI may request model selection, generation, stop, unload, deletion, settings or a reviewed network operation. The engine may report only readiness, metrics, text, query proposals, completion or failure. The transfer helper may report only its job status and bounded data. No message accepts command strings, arbitrary paths or executable templates.
 - Render returned text as inert text. Never deserialize assistant text as a UI action. On transport loss, invalid frames, impossible transitions or worker crash, invalidate that generation, stop the child, clean up and display a concise local error. Never retry web access implicitly.
 
+### Step 03 integration contract
+
+[The core library](../crates/core/src/lib.rs) implements decisions only. One owner supplies elapsed monotonic time to `State::apply`, delivers the fixed set of effects before accepting the next event and schedules the current `idle_timer()` and `transfer_timer()`. Return the original timer on wake. A Stop waits for the matching Finished acknowledgement. Shutdown retains the worker slot until the trusted exit event. A switch can hold one replacement request. Never log effects or frame contents.
+
+- Choose the [frame type](../crates/core/src/wire.rs) from the dedicated pipe. Version 1 wraps the direction and message, for example `{"V1":["Ui","Stop"]}`. Reuse caller-owned buffers. Only Send and Run allow prompt-sized frames. Plain tokens borrow the input until the next read. Bind each report to the generation or job associated with its pipe. A child cannot announce its own process exit.
+- On decode failure or pipe loss, close that pipe and report worker or transfer failure using its original identity. Treat UI loss as Quit. Deliver exit only on confirmed process death or definitive spawn failure.
+- Start offline unless effective permission is verified. Before calling `review`, validate the catalog offset or the exact query and immutable endpoint revision under [network policy](NETWORK.md). Replace the review on edit, cancel live work before changing its inputs and require fresh approval. Only Approve can consume the displayed review ID. Dispatch the exact returned job immediately or discard it. Keep the helper slot until confirmed exit.
+
+The portal adapter, real clock, queues, transcript, catalog checks, destination validation and data transport belong to their respective integration steps.
+
 ## Idle unload
 
 The **120-second rule applies to every preset**, including Large. Continuous running means an active reply can finish and a foreground model may stay warm. It never exempts idle background models. A selected preset, chat draft or download alone does not count as inference work.

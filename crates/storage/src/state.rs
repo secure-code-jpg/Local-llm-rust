@@ -45,11 +45,20 @@ fn store(dir: &Dir, name: &str, data: impl Serialize) -> io::Result<()> {
     })
 }
 
-#[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub selected: ModelId,
     pub save_history: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            selected: ModelId::Medium,
+            save_history: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
