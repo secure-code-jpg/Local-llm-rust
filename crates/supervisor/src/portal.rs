@@ -237,8 +237,17 @@ mod tests {
         }
     }
     #[test]
+    fn display_is_a_single_socket_name() {
+        assert!(valid_display("wayland-0"));
+        assert!(valid_display("wayland-test"));
+        for bad in ["wayland-", "/tmp/wayland-0", "wayland-a/b", "wayland-:0"] {
+            assert!(!valid_display(bad));
+        }
+    }
+
+    #[test]
     fn incompatible_portal_is_fatal() {
-        assert!(compatible(2, true).is_err());
+        assert!(compatible(7, true).is_err());
         assert!(compatible(8, false).is_err());
         assert!(compatible(8, true).is_ok());
     }

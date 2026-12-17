@@ -69,8 +69,9 @@ def main():
     if subprocess.check_output([*override, "--show", APP]).strip():
         raise RuntimeError("Use a fresh proof profile")
     reject("--no-session-bus")
-    with socket.socketpair()[0] as sock:
-        reject(exit_code=77, stdin=sock)
+    sender, receiver = socket.socketpair()
+    with sender, receiver:
+        reject(exit_code=77, stdin=receiver)
     traffic(True)
     traffic(False, "--unshare=network")
     lifecycle()

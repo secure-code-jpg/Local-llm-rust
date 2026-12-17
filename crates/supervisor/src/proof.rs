@@ -118,6 +118,10 @@ fn run_worker(role: Role) -> Result<()> {
             .join(env::var_os("WAYLAND_DISPLAY").ok_or("no Wayland")?);
         std::os::unix::net::UnixStream::connect(socket).map_err(|_| "Wayland unreachable")?;
     }
+    if role == Role::Gpu {
+        let dri = std::path::Path::new("/dev/dri").exists();
+        eprintln!("GPU grant without display. DRI directory present: {dri}");
+    }
     let inode = check_files(role)?;
     let mut output = io::stdout().lock();
     output

@@ -86,7 +86,14 @@ fn apply(role: Option<Role>) -> Result<()> {
             }
         }
     }
-    if !matches!(role, Some(Role::Bootstrap | Role::Ui)) {
+    if matches!(role, Some(Role::Bootstrap | Role::Ui)) {
+        f.add_rule_conditional(
+            DENY,
+            syscall("socketpair")?,
+            &[ScmpArgCompare::new(0, NotEqual, libc::AF_UNIX as u64)],
+        )
+        .map_err(|_| "local socketpair rule")?;
+    } else {
         f.add_rule(DENY, syscall("socketpair")?)
             .map_err(|_| "socketpair rule")?;
     }
