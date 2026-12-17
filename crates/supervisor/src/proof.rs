@@ -195,7 +195,8 @@ impl Child {
             Some(file) => file.metadata().map_err(|_| "stat pin")?.ino(),
             None => 0,
         };
-        let pid = portal.spawn(role, read, write, model.as_ref())?;
+        let exposure = model.as_ref().map(std::os::fd::AsFd::as_fd);
+        let pid = portal.spawn(role, read, write, exposure)?;
         let mut ready = [0; 8];
         output
             .read_exact(&mut ready)

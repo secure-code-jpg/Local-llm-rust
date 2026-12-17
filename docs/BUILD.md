@@ -68,6 +68,8 @@ The supervisor uses gio 0.22.11 (MIT) for the filtered D-Bus connection and Unix
 
 The app ID is `io.github.secure_code_jpg.LocalLlm`. The complete runtime grants are `--socket=wayland`, `--device=dri` and `--share=network`. The release build installs only the supervisor and UI. The `proof` feature is reserved for a [disposable test installation](TESTING.md#installed-isolation-checks). Never include it in a distributed build.
 
+The Step 05 supervisor storage library builds separately. It uses the versions above of serde (derive) and serde_json for strict catalog and state records, sha2 without default features for streaming SHA-256, and rustix (std, fs, process, rand) for Linux directory-relative operations, owner checks, read-only mount checks and OS-generated chat IDs. All offer MIT or Apache-2.0. Tests alone use tempfile 3.27.0 (MIT or Apache-2.0, default features off) for disposable roots. The Flatpak build stages the catalog, including the small pointer fixtures.
+
 The separate core library uses serde 1.0.230 with derive and serde_json 1.0.157 (both MIT OR Apache-2.0) for bounded typed frames. The new transitive pins are itoa 1.0.19 (MIT OR Apache-2.0) and zmij 1.0.23 (MIT). The Flatpak stages the crate so Cargo can resolve the workspace offline. The welcome screen has no dependency on it.
 
 ## Step 01 build inputs

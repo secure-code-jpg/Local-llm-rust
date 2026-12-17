@@ -8,7 +8,7 @@
 | 02 | Isolation | Verified | [Installed supervisor and synthetic worker checks](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181758792) |
 | 03 | State machine | Verified | [L1–L3](crates/core/tests/lifecycle.rs) and [frame tests](crates/core/tests/wire.rs) |
 | 04 | UI | Ready | Mock flow and compositor tests |
-| 05 | Catalog and storage | Pending | Digest, crash and storage tests |
+| 05 | Catalog and storage | In progress | M1–M3 pass locally. Confirm the read-only handoff inside the sandbox. |
 | 06 | Downloads | Pending | Transfer tests and verified artifact |
 | 07 | CPU | Pending | Offline inference and cancellation |
 | 08 | Vulkan | Pending | Real offload and fallback |
@@ -24,6 +24,13 @@
 - **Failure cases.** The tests cover missing portal access, incompatible portal capabilities, divergent seccomp filters, inherited sockets, malformed and role-confused messages, duplicate starts, worker exit reporting and loss of the supervisor with a stalled worker. Older Flatpak 1.14.6 failed the Wayland probe. The app requires v8 and CI builds Flatpak 1.18.6 for the test host.
 - **Release checks.** [Full CI at `34bb03be`](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181758792) passed formatting, Clippy, ten distinct Rust tests and installed checks. The 2,473,736-byte bundle opened on headless Weston with and without network sharing and refused missing Wayland. UI process RSS was 133,468–133,576 KiB one second after the first frame, excluding the supervisor. Weston logged a layer cleanup warning when the test stopped the compositor.
 - **Limits.** No physical GPU or Vulkan inference measurement. The proof uses synthetic bytes and a fixed-size test message. Model parsing, downloads, real prompts and search remain disabled. RustSec review of newly added packages found no affected version in the checked snapshot.
+
+## Step 05 · 2026-12-17 · step-05/catalog-storage
+
+- **Delivered.** An offline [catalog and provenance review](docs/MODELS.md#step-05-review--2026-12-17), pinned descriptor handoff, single-writer atomic files, versioned settings and bounded opt-in transcripts. The preview has no storage calls, model parser or download path. Permissions are unchanged.
+- **Checks.** Verified the four raw pointer files at their pinned revisions. Staged locked sources, ran rustfmt, frozen workspace Clippy with warnings denied, 16 tests, desktop validation and the Wayland dependency check. No applicable advisory found for the storage graph in RustSec snapshot `79da0be5`.
+- **M1–M3.** Six storage tests cover catalog mutations, short, oversized and altered streams, simulated disk full and restart around replacement, writer contention, traversal, symlinks, inode swaps during hashing and handoff, cancellation, preferences, opt-in restart and deletion. The warm fixture skipped the digest loop. A writable mount was rejected. Only synthetic data was used.
+- **Next.** Exercise the storage library’s verified descriptor through the portal. The Step 02 proof uses its own synthetic file. Confirm rejection of a different binding and worker exit before deletion.
 
 ## Step 03 · 2026-12-17 · `step-03/state-machine`
 

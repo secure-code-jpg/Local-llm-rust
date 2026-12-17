@@ -3,7 +3,7 @@
 use gio::{DBusCallFlags, DBusConnection, DBusConnectionFlags, UnixFDList, glib, prelude::*};
 use glib::{Variant, variant::Handle};
 use sandbox::{Result, Role};
-use std::{cell::RefCell, collections::BTreeMap, fs::File, os::fd::AsFd, rc::Rc};
+use std::{cell::RefCell, collections::BTreeMap, os::fd::AsFd, rc::Rc};
 
 const BUS: &str = "unix:path=/run/flatpak/bus";
 const NAME: &str = "org.freedesktop.portal.Flatpak";
@@ -126,7 +126,7 @@ impl Portal {
         role: Role,
         input: impl AsFd,
         output: impl AsFd,
-        model: Option<&File>,
+        model: Option<std::os::fd::BorrowedFd<'_>>,
     ) -> Result<u32> {
         if self.exits.borrow().len() >= 3 {
             return Err("child limit");
