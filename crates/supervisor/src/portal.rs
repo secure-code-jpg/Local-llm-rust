@@ -155,6 +155,10 @@ impl Portal {
         );
         let mut options = BTreeMap::new();
         options.insert("sandbox-flags", shares.to_variant());
+        let mut remove = vec!["DBUS_SESSION_BUS_ADDRESS","DBUS_SYSTEM_BUS_ADDRESS","DISPLAY",
+            "http_proxy","https_proxy","HTTP_PROXY","HTTPS_PROXY","ALL_PROXY","all_proxy","NO_PROXY","no_proxy"];
+        if role != Role::Ui { remove.push("WAYLAND_DISPLAY"); }
+        options.insert("unset-env", remove.to_variant());
         if let Some(file) = model {
             let fd = Handle(fds.append(file).map_err(|_| "model map")?);
             options.insert("sandbox-expose-fd-ro", vec![fd].to_variant());

@@ -42,14 +42,16 @@ pub fn context(role: Role) -> Result<()> {
     if child != (value(&info, "[Instance]", "sandbox") == "true") {
         return Err("unexpected sandbox mode");
     }
-    if child
-        && (Path::new("/run/flatpak/bus").try_exists().unwrap_or(true)
-            || Path::new("/run/dbus/system_bus_socket")
-                .try_exists()
-                .unwrap_or(true)
-            || env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some())
-    {
-        return Err("bus exposed");
+    if child {
+        if Path::new("/run/flatpak/bus").try_exists().map_err(|_| "cannot check session bus")? {
+            return Err("session bus exposed");
+        }
+        if Path::new("/run/dbus/system_bus_socket").try_exists().map_err(|_| "cannot check system bus")? {
+            return Err("system bus exposed");
+        }
+        if env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() {
+            return Err("session address inherited");
+        }
     }
     if !child && value(&info, "[Instance]", "session-bus-proxy") != "true" {
         return Err("filtered bus required");
