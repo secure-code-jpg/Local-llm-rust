@@ -41,6 +41,12 @@ def check_no_display():
 
 
 def check_direct_launch():
+    transfer = subprocess.run(
+        ["flatpak", "run", "--user", "--command=local-llm-transfer", APP],
+        stdin=subprocess.DEVNULL, capture_output=True, timeout=12,
+    )
+    if transfer.returncode != 1 or transfer.stdout:
+        raise RuntimeError("Transfer must refuse direct launch outside the portal sandbox")
     result = subprocess.run(
         [*RUN, "--command=local-llm-ui", APP],
         timeout=12, capture_output=True, text=True,
@@ -124,7 +130,7 @@ def main():
     ):
         if not asset.is_file() or not asset.stat().st_size:
             raise RuntimeError(f"Missing installed asset {asset.name}")
-    if {file.name for file in (share.parent / "bin").iterdir()} != {"local-llm", "local-llm-ui"}:
+    if {file.name for file in (share.parent / "bin").iterdir()} != {"local-llm", "local-llm-ui", "local-llm-transfer"}:
         raise RuntimeError("Unexpected release executables")
     check_no_display()
     check_direct_launch()

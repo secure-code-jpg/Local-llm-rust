@@ -6,6 +6,7 @@ use std::{env, ffi::OsStr, path::Path, process::ExitCode};
 use eframe::egui;
 
 mod demo;
+mod downloads;
 mod welcome;
 
 const APP_ID: &str = "io.github.secure_code_jpg.LocalLlm";
@@ -45,7 +46,7 @@ fn main() -> ExitCode {
     match eframe::run_native(
         "Local LLM",
         options,
-        Box::new(|cc| Ok(Box::new(welcome::App::new(cc.egui_ctx.clone())))),
+        Box::new(|cc| Ok(Box::new(welcome::App::connect(cc.egui_ctx.clone())?))),
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => {

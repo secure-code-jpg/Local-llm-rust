@@ -126,6 +126,7 @@ impl Portal {
         role: Role,
         input: impl AsFd,
         output: impl AsFd,
+        diagnostics: impl AsFd,
         model: Option<std::os::fd::BorrowedFd<'_>>,
     ) -> Result<u32> {
         if self.exits.borrow().len() >= 3 {
@@ -135,6 +136,7 @@ impl Portal {
         #[cfg(not(feature = "proof"))]
         let command = match role {
             Role::Ui => "/app/bin/local-llm-ui",
+            Role::Transfer => "/app/bin/local-llm-transfer",
             _ => return Err("worker disabled"),
         };
         #[cfg(feature = "proof")]
@@ -151,7 +153,7 @@ impl Portal {
         map.insert(1u32, Handle(fds.append(output).map_err(|_| "stdout map")?));
         map.insert(
             2u32,
-            Handle(fds.append(std::io::stderr()).map_err(|_| "stderr map")?),
+            Handle(fds.append(diagnostics).map_err(|_| "stderr map")?),
         );
         let mut options = BTreeMap::new();
         options.insert("sandbox-flags", shares.to_variant());
@@ -220,6 +222,39 @@ impl Portal {
             return Err("invalid process identifier");
         }
         Ok(pid)
+    }
+
+    #[cfg(not(feature = "proof"))]
+    pub fn take_exit(&self, pid: u32) -> Result<Option<u32>> {
+        if self.connection.is_closed() {
+            return Err("lost portal");
+        }
+        let mut exits = self.exits.borrow_mut();
+        let status = *exits.get(&pid).ok_or("untracked process")?;
+        if status.is_some() {
+            exits.remove(&pid);
+        }
+        Ok(status)
+    }
+
+    pub fn terminate(&self, pid: u32) -> Result<()> {
+        if !self.exits.borrow().contains_key(&pid) {
+            return Err("untracked process");
+        }
+        // The disposable transfer owns no files. Interrupt even a blocked DNS
+        // call. An exit may race this request, so only SpawnExited releases it.
+        let _ = self.connection.call_sync(
+            Some(NAME),
+            PATH,
+            NAME,
+            "SpawnSignal",
+            Some(&(pid, 9u32, false).to_variant()),
+            None,
+            DBusCallFlags::NONE,
+            2000,
+            gio::Cancellable::NONE,
+        );
+        Ok(())
     }
 
     pub fn wait(&self, pid: u32) -> Result<u32> {

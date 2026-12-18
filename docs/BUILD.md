@@ -1,6 +1,6 @@
 # Build and packaging specification
 
-The preview runs Chat, Models and Settings as an offline child of a restricted supervisor. Inference and transfer dependencies are reserved for later steps. Keep generated artifacts and model weights outside Git.
+The preview runs its UI as an offline child of a restricted supervisor. Only the disposable transfer binary links the HTTP client. Keep generated artifacts and model weights outside Git.
 
 ## Version baseline
 
@@ -64,13 +64,15 @@ After closing the app, run `python3 packaging/verify.py` in a disposable Wayland
 
 The UI uses eframe 0.38.1 (MIT OR Apache-2.0), which supplies the window, egui and OpenGL rendering. Default features are off. Only `wayland`, `glow` and `default_fonts` are enabled. The check script rejects X11 and wgpu in the active Linux dependency tree. Cargo also locks packages for inactive features and other targets.
 
-The supervisor uses gio 0.22.11 (MIT) for the filtered D-Bus connection and Unix file descriptors. The shared Linux adapter uses libseccomp 0.4.0 (Apache-2.0 OR MIT) and libc 0.2.191 (Apache-2.0 OR MIT) for filters, descriptor checks and syscall probes. The 26.08 SDK includes GLib 2.88.3 and libseccomp 2.6.2. No separate daemon, network client or inference library is built.
+The supervisor uses gio 0.22.11 (MIT) for the filtered D-Bus connection and Unix file descriptors. The shared Linux adapter uses libseccomp 0.4.0 (Apache-2.0 OR MIT) and libc 0.2.191 (Apache-2.0 OR MIT) for filters, descriptor checks and syscall probes. The 26.08 SDK includes GLib 2.88.3 and libseccomp 2.6.2. There is no daemon or inference library.
 
-The app ID is `io.github.secure_code_jpg.LocalLlm`. The complete runtime grants are `--socket=wayland`, `--device=dri` and `--share=network`. The release build installs only the supervisor and UI. The `proof` feature is reserved for a [disposable test installation](TESTING.md#installed-isolation-checks). Never include it in a distributed build.
+The app ID is `io.github.secure_code_jpg.LocalLlm`. The complete runtime grants are `--socket=wayland`, `--device=dri` and `--share=network`. The release build installs the supervisor, UI and `local-llm-transfer`. The `proof` feature is reserved for a [disposable test installation](TESTING.md#installed-isolation-checks). Never include it in a distributed build.
 
-The Step 05 supervisor storage library builds separately. It uses the versions above of serde (derive) and serde_json for strict catalog and state records, sha2 without default features for streaming SHA-256, and rustix (std, fs, process, rand) for Linux directory-relative operations, owner checks, read-only mount checks and OS-generated chat IDs. All offer MIT or Apache-2.0. Tests alone use tempfile 3.27.0 (MIT or Apache-2.0, default features off) for disposable roots. The Flatpak build stages the catalog, including the small pointer fixtures.
+The supervisor uses the storage library for private files. The helper reads only its compiled catalog. It uses the versions above of serde (derive) and serde_json for strict catalog and state records, sha2 without default features for streaming SHA-256, and rustix (std, fs, process, rand) for Linux directory-relative operations, owner checks, read-only mount checks and OS-generated chat IDs. All offer MIT or Apache-2.0. Tests alone use tempfile 3.27.0 (MIT or Apache-2.0, default features off) for disposable roots. The Flatpak build stages the catalog, including the small pointer fixtures.
 
-The separate core library uses serde 1.0.230 with derive and serde_json 1.0.157 (both MIT OR Apache-2.0) for bounded typed frames. The new transitive pins are itoa 1.0.19 (MIT OR Apache-2.0) and zmij 1.0.23 (MIT). The Flatpak stages the crate so Cargo can resolve the workspace offline. The UI calls the core state machine directly for simulated inference. The session has no model or network worker.
+The separate core library uses serde 1.0.230 with derive and serde_json 1.0.157 (both MIT OR Apache-2.0) for bounded typed frames. The new transitive pins are itoa 1.0.19 (MIT OR Apache-2.0) and zmij 1.0.23 (MIT). The Flatpak stages the crate so Cargo can resolve the workspace offline. The UI calls the core state machine directly for simulated inference. The supervisor owns a separate core state machine for actual transfers. Both use rustix 1.1.6 for nonblocking control pipes.
+
+The transfer binary uses ureq 3.6.0 with only the rustls feature and url 2.5.9 for canonical HTTPS destinations (both MIT OR Apache-2.0). The pinned ureq resolver API supplies checked socket addresses to the default connector. TLS uses rustls, AWS-LC and WebPKI roots. There is no cookie jar, decompressor or proxy configuration. The SDK needs a C compiler for the TLS provider. Re-run destination and header checks when changing HTTP dependencies.
 
 ## Step 01 build inputs
 

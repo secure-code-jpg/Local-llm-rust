@@ -6,7 +6,7 @@ The default is no traffic. No analytics, crash uploads, connectivity probes, aut
 
 | User action | Helper receives | Permitted traffic | End of grant |
 | --- | --- | --- | --- |
-| Download or Resume on one model | Catalog ID, approved offset and transfer ID | One HTTPS artifact transfer and validated delivery redirects | Last byte, failure, timeout or cancellation |
+| Download or Resume on one model | Catalog ID and approved offset on job-specific pipes | One HTTPS artifact transfer and validated delivery redirects | Last byte, failure, timeout or cancellation |
 | Confirm Web search in a Lucy turn | Exact displayed query, selected endpoint and request ID | One POST to its exact `/search` endpoint | Bounded response, failure, timeout or cancellation |
 
 DNS and TLS are allowed solely as needed for that active job. No network job is created on model text alone. A grant is a one-use entry in supervisor memory bound to kind, ID, payload, destination and the current policy generation. Consume it before spawning. Revoke it when editing, switching relevant turns, cancelling, locking offline or closing. Do not queue a future network operation. Never persist grants. Only one helper may exist at a time.
@@ -39,6 +39,10 @@ search:
 7. On 403 explain how to enable JSON. On 429, malformed data, timeouts, network denial or zero results, explain the failure locally. Further searches require a new approval. No HTML scraping or fallback provider.
 
 ## Model downloads
+
+The Step 06 helper allows exactly `huggingface.co` and `us.aws.cdn.hf.co`. An authorized route check on 2026-12-18 observed the latter for all four pinned revisions. Unknown routes fail closed. A separate isolated Fast probe streamed 532,517,120 bytes and matched the catalog SHA-256. It discarded the bytes and did not exercise the installed Flatpak.
+
+The helper requires one exact Content-Length, identity encoding and no Transfer-Encoding. Only a strong ETag enables resume. The supervisor stores its SHA-256 fingerprint alongside the pinned catalog digest. It compares both before appending and checks the full model digest before publishing. A stale range or validator needs an explicit restart.
 
 The supervisor accepts only IDs from [the embedded catalog](../catalog/models.json). Construct the initial URL solely from that entry using `https://huggingface.co/{repository}/resolve/{revision}/{filename}`. Use the full 40-character commit ID. Do not call a catalog API, use `main`, accept arbitrary download URLs or upload client data.
 
