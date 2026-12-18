@@ -124,8 +124,12 @@ def main():
     ):
         if not asset.is_file() or not asset.stat().st_size:
             raise RuntimeError(f"Missing installed asset {asset.name}")
-    if {file.name for file in (share.parent / "bin").iterdir()} != {"local-llm", "local-llm-ui"}:
+    if {file.name for file in (share.parent / "bin").iterdir()} != {"local-llm", "local-llm-ui", "local-llm-cpu"}:
         raise RuntimeError("Unexpected release executables")
+    direct = subprocess.run([*RUN, "--command=local-llm-cpu", APP], stdin=subprocess.DEVNULL,
+                            capture_output=True, timeout=12)
+    if direct.returncode != 1:
+        raise RuntimeError("CPU worker must refuse direct launch")
     check_no_display()
     check_direct_launch()
     check_window(RUN)

@@ -1,4 +1,4 @@
-//! Session-only simulator. No file, HTTP or native model handles.
+//! UI session. Only an empty inventory enables the simulator.
 use local_llm_core::{Action, Command, Event, Id, Model, State, Worker};
 use std::time::Duration;
 
@@ -42,6 +42,8 @@ const WORDS: &[&str] = &[
 ];
 
 pub struct Session {
+    pub cpu: Option<crate::live::Cpu>,
+    pub note: &'static str,
     core: State,
     task: Option<(Duration, Task)>,
     pub loaded: Option<usize>,
@@ -57,6 +59,8 @@ pub struct Session {
 impl Default for Session {
     fn default() -> Self {
         Self {
+            cpu: None,
+            note: "",
             core: State::new(false),
             task: None,
             loaded: None,
@@ -73,9 +77,12 @@ impl Default for Session {
 
 impl Session {
     pub fn busy(&self) -> bool {
-        self.task.is_some()
+        self.task.is_some() || self.cpu.as_ref().and_then(|c| c.status()).is_some()
     }
     pub fn status(&self) -> &'static str {
+        if let Some(status) = self.cpu.as_ref().and_then(|c| c.status()) {
+            return status;
+        }
         match self.task {
             Some((_, Task::Load(_))) => "Loading…",
             Some((_, Task::Stream(..))) => "Streaming",
@@ -85,7 +92,7 @@ impl Session {
         }
     }
     pub fn start(&mut self, i: usize, now: Duration) {
-        if self.transfer.is_some() {
+        if self.cpu.is_some() || self.transfer.is_some() {
             return;
         }
         let done = match self.files[i] {
@@ -205,7 +212,8 @@ impl Session {
     }
     pub fn stop(&mut self, now: Duration) {
         if self.busy() {
-            if let Some((_, answer)) = self.turns.last_mut()
+            if self.cpu.as_ref().is_none_or(|cpu| cpu.awaiting_load())
+                && let Some((_, answer)) = self.turns.last_mut()
                 && (answer.is_empty() || matches!(self.task, Some((_, Task::Stream(..)))))
             {
                 answer.push_str(" [Stopped]");
@@ -222,6 +230,15 @@ impl Session {
         }
         if let Some(model) = out.delete {
             self.files[model as usize] = Install::Empty;
+        }
+        if let Some(cpu) = &mut self.cpu {
+            if let Some(cmd) = out.engine {
+                if matches!(cmd, Command::Load { .. }) {
+                    self.unloaded = false;
+                }
+                cpu.dispatch(cmd, &self.turns, &mut self.note);
+            }
+            return;
         }
         match out.engine {
             Some(Command::Load { generation, model }) => {

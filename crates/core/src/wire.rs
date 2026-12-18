@@ -19,6 +19,8 @@ pub enum Direction {
     Inference,
     Transfer,
     ToInference,
+    ToUi,
+    Binding,
 }
 
 pub trait Message: Serialize {
