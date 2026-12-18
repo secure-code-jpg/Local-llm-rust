@@ -22,7 +22,7 @@ struct Output {
     buf: Vec<u8>,
 }
 impl Output {
-    fn write(&mut self, msg: Reply) -> Result<()> {
+    fn write(&mut self, msg: Reply<&str>) -> Result<()> {
         send(&mut io::stdout().lock(), &msg, &mut self.buf).map_err(|_| "output")
     }
 }
@@ -70,7 +70,7 @@ impl Decoder<'_> {
             let status = visible.push(bytes, |text| {
                 remaining = remaining.checked_sub(text.len()).ok_or(Finish::Limit)?;
                 self.out
-                    .write(Reply::Text(turn, text.to_owned()))
+                    .write(Reply::Text(turn, text))
                     .map_err(|_| Finish::Stopped)
             });
             if let Err(reason) = status {
@@ -95,6 +95,14 @@ fn main() -> ExitCode {
 fn run() -> Result<()> {
     sandbox::enter(Role::Cpu)?;
     sandbox::context(Role::Cpu)?;
+    #[cfg(target_arch = "x86_64")]
+    if !(is_x86_feature_detected!("avx2")
+        && is_x86_feature_detected!("f16c")
+        && is_x86_feature_detected!("fma")
+        && is_x86_feature_detected!("bmi2"))
+    {
+        return Err("CPU unavailable");
+    }
     let mut input = vec![0; wire::PROMPT];
     let binding: Binding = wire::read(io::stdin().lock(), &mut input).map_err(|_| "binding")?;
     let file = binding.open().map_err(|_| "unverified mount")?;

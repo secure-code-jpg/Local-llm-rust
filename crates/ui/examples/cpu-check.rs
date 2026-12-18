@@ -28,6 +28,7 @@ fn main() -> io::Result<()> {
         read()?,
         Notice::Inventory([true, false, false, false])
     ));
+    eprintln!("CPU test received Fast inventory");
     let mut state = State::new(false);
     let now = Duration::ZERO;
     let load = state.apply(now, Action::Load(Model::Fast)).engine.unwrap();
@@ -79,6 +80,9 @@ fn main() -> io::Result<()> {
                             Finish::Complete
                         }
                     );
+                    if cancel {
+                        eprintln!("CPU test observed Stop");
+                    }
                     let _ = state.apply(now, Event::Worker(g, Worker::Finished { turn: t }));
                     break;
                 }

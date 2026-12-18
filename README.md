@@ -2,9 +2,9 @@
 
 A small, local chat client for Linux, planned with Codex. The design uses Rust and egui on Wayland, with llama.cpp for inference and Vulkan for GPU acceleration. Flatpak is the only distribution target.
 
-**Step 04 · Interactive demo.** Explore Chat, Models and Settings with simulated downloads and replies. Everything stays in memory for this session. No weights, inference, web requests or saved conversations yet. Use Flatpak 1.18.6 with the v8 spawn portal. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
+**Step 07 · CPU inference preview.** With no installed models the app opens the interactive demo. When the private store contains a catalog model, select it in Models and choose Load or send a message from Chat. The supervisor verifies the file before starting the offline CPU worker. Esc stops generation. Chat stays in memory. No weights are bundled. In-app downloads and search are still unavailable. Use Flatpak 1.18.6 with the v8 spawn portal. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
 
-## Try the demo
+## Try the demo with an empty store
 
 1. Press **Ctrl+2** for Models, then **Ctrl+D** to simulate downloading the selected preset. Try interrupting and resuming a download. Wait for verification.
 2. Press **Ctrl+1** to focus the chat draft. Enter sends, Shift+Enter inserts a newline and Esc stops a reply. Use Tab and Space to reach and activate controls.
@@ -13,7 +13,13 @@ A small, local chat client for Linux, planned with Codex. The design uses Rust a
 
 Run the installed preview offline with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm`. The preview makes no network requests. If isolation is unavailable, startup fails.
 
-## Planned behavior with real models
+## CPU reference
+
+The development build recognizes only the [catalog](catalog/models.json) filenames under the Flatpak app’s private data directory in `models/` (0700). Provisioned files must be regular, owner-only, single-link files with mode 0400. The loader checks exact bytes and SHA-256. There is no file picker or arbitrary import path. See the [authorized Fast fixture test](docs/TESTING.md#cpu-reference).
+
+CPU mode uses preset context and response limits, greedy decoding and up to eight available CPU threads. A notice reports when older turns are omitted. New chat starts with an empty context. The search preset works as a local text model only.
+
+## Planned behavior with downloads
 
 1. Open **Models** and download one of the four pinned GGUF files. No model downloads on first launch.
 2. In **Chat**, select a model and send a message. The first request loads it. Answers stream locally. Stop a response or unload the model at any time.

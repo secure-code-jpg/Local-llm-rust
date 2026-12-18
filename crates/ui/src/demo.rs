@@ -1,4 +1,4 @@
-//! Session-only simulator. No file, HTTP or native model handles.
+//! UI session. Only an empty inventory enables the simulator.
 use local_llm_core::{Action, Command, Event, Id, Model, State, Worker};
 use std::time::Duration;
 
@@ -212,7 +212,7 @@ impl Session {
     }
     pub fn stop(&mut self, now: Duration) {
         if self.busy() {
-            if self.cpu.is_none()
+            if self.cpu.as_ref().is_none_or(|cpu| cpu.awaiting_load())
                 && let Some((_, answer)) = self.turns.last_mut()
                 && (answer.is_empty() || matches!(self.task, Some((_, Task::Stream(..)))))
             {

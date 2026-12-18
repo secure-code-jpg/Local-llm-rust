@@ -24,6 +24,10 @@ pub struct Cpu {
 }
 
 impl Cpu {
+    pub fn awaiting_load(&self) -> bool {
+        self.turn.is_none() && (self.loading.is_some() || self.closing)
+    }
+
     pub fn status(&self) -> Option<&'static str> {
         if self.closing {
             Some("Unloading…")
@@ -55,7 +59,7 @@ impl Cpu {
                 self.turn = Some(*turn);
                 *note = "";
                 // Even worst-case JSON escaping must fit one prompt frame.
-                let mut left = 32 * 1024;
+                let mut left = local_llm_core::cpu::HISTORY;
                 for (i, pair) in turns.iter().enumerate().rev().skip(1) {
                     if !self.complete[i] {
                         continue;

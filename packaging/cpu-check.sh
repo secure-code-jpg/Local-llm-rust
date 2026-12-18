@@ -30,4 +30,29 @@ mkdir -p "$models"
 chmod 400 "$tmp/model"
 mv -T "$tmp/model" "$file"
 trap 'rm -f -- "$file"; rm -rf -- "$tmp"' EXIT
-timeout 300 flatpak run --user --unshare=network "$app"
+echo 'Fast fixture verified. Launching with networking revoked.'
+# The runner can supply socket-backed streams. Keep the same clean descriptor
+# boundary as the installed window test and report only fixed test milestones.
+python3 - <<'PYTHON'
+import subprocess
+import tempfile
+
+with tempfile.TemporaryFile() as log:
+    result = subprocess.run(
+        ["flatpak", "run", "--user", "--unshare=network", "io.github.secure_code_jpg.LocalLlm"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log,
+        close_fds=True, timeout=300,
+    )
+    log.seek(0)
+    data = log.read(65536).splitlines()
+    for milestone in (
+        b"CPU test received Fast inventory",
+        b"Verified Fast loaded in the offline worker",
+        b"CPU test observed Stop",
+        b"Stop, a second reply and confirmed exit passed",
+    ):
+        if milestone not in data:
+            raise SystemExit(f"CPU test exit {result.returncode}, missing {milestone.decode()}")
+        print(milestone.decode())
+    result.check_returncode()
+PYTHON

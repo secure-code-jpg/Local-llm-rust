@@ -105,9 +105,15 @@ impl Visible {
         let mut data = &self.pending[..];
         while !data.is_empty() {
             if let Some(rest) = data.strip_prefix(b"<think>") {
+                if self.hidden {
+                    return Err(Finish::InvalidText);
+                }
                 self.hidden = true;
                 data = rest;
             } else if let Some(rest) = data.strip_prefix(b"</think>") {
+                if !self.hidden {
+                    return Err(Finish::InvalidText);
+                }
                 self.hidden = false;
                 data = rest;
             } else if data.starts_with(b"<|") {

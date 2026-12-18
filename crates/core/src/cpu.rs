@@ -7,14 +7,42 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Write};
 
 pub const ANSWER: usize = 64 * 1024;
-pub const HISTORY: usize = 128 * 1024;
+// Even maximally escaped JSON plus the current question must fit one frame.
+pub const HISTORY: usize = 32 * 1024;
 pub const QUESTION: usize = 4096;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
     pub command: Command,
+    #[serde(deserialize_with = "read_history")]
     pub history: Vec<(String, String)>,
+}
+
+fn read_history<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Vec<(String, String)>, D::Error> {
+    struct Turns;
+    impl<'de> serde::de::Visitor<'de> for Turns {
+        type Value = Vec<(String, String)>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("at most 32 complete turns")
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut turns = Vec::new();
+            while let Some(pair) = seq.next_element()? {
+                if turns.len() == 32 {
+                    return Err(serde::de::Error::custom("history limit"));
+                }
+                turns.push(pair);
+            }
+            Ok(turns)
+        }
+    }
+    input.deserialize_seq(Turns)
 }
 
 impl Message for Request {
@@ -60,16 +88,16 @@ pub enum Finish {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub enum Reply {
+pub enum Reply<S = String> {
     Ready,
     Trimmed(Id),
-    Text(Id, String),
+    Text(Id, S),
     Done(Id, Finish),
 }
-impl Message for Reply {
+impl<S: Serialize + AsRef<str>> Message for Reply<S> {
     const DIRECTION: Direction = Direction::Inference;
     fn valid(&self, _: usize) -> bool {
-        !matches!(self, Self::Text(_, text) if text.is_empty() || text.len() > wire::TOKEN)
+        !matches!(self, Self::Text(_, text) if text.as_ref().is_empty() || text.as_ref().len() > wire::TOKEN)
     }
 }
 

@@ -87,6 +87,10 @@ pub fn serve(
                 ..
             }) if last.is_none_or(|prior| generation > prior) => (generation, model),
             Event::Quit => return Ok(()),
+            Event::Ui(Request {
+                command: Command::Run { generation, .. },
+                ..
+            }) if last == Some(generation) => continue,
             // A closing pipe may still have queued output or Stop in flight.
             Event::Output(..)
             | Event::Lost(_)
@@ -154,6 +158,8 @@ impl Broker {
     fn drive(&self, id: Id, lease: &mut Handoff<'_>, worker: SyncSender<ToWorker>) -> Result<End> {
         let mut ready = false;
         let mut active = None;
+        let mut last_turn = id;
+        let mut trimmed = false;
         let mut remaining = ANSWER;
         let mut deadline = Some(Instant::now() + Duration::from_secs(180));
         let mut stopping = false;
@@ -174,7 +180,9 @@ impl Broker {
                         Command::Shutdown(g) if g == id => return Ok(End::Closed),
                         Command::Run {
                             generation, turn, ..
-                        } if generation == id && ready && active.is_none() => {
+                        } if generation == id && ready && active.is_none() && turn > last_turn => {
+                            last_turn = turn;
+                            trimmed = false;
                             active = Some(turn);
                             remaining = ANSWER;
                             deadline = Some(Instant::now() + Duration::from_secs(600));
@@ -205,7 +213,7 @@ impl Broker {
                                 continue;
                             }
                         }
-                        Reply::Trimmed(turn) if active == Some(*turn) => (),
+                        Reply::Trimmed(turn) if active == Some(*turn) && !trimmed => trimmed = true,
                         Reply::Done(turn, _) if active == Some(*turn) => {
                             active = None;
                             stopping = false;

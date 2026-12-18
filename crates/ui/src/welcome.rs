@@ -223,7 +223,14 @@ impl App {
                             s.stop(now);
                         }
                     } else if !ready {
-                        if ui.add(primary("Get model")).clicked() {
+                        if ui
+                            .add(primary(if s.cpu.is_some() {
+                                "Browse models"
+                            } else {
+                                "Get model"
+                            }))
+                            .clicked()
+                        {
                             self.navigate(1);
                         }
                     } else {
