@@ -1,9 +1,11 @@
+#[cfg(not(feature = "proof"))]
+mod downloads;
 mod portal;
 #[cfg(feature = "proof")]
 mod proof;
 use portal::Portal;
 use sandbox::{Result, Role};
-use std::{env, fs::File, process::ExitCode};
+use std::{env, process::ExitCode};
 
 fn run() -> Result<()> {
     sandbox::enter(Role::Bootstrap)?;
@@ -13,32 +15,20 @@ fn run() -> Result<()> {
     sandbox::context(Role::Bootstrap)?;
     #[cfg(feature = "proof")]
     eprintln!("Outer profile passed");
-    let directory = env::var_os("XDG_DATA_HOME").ok_or("app storage unavailable")?;
-    let lock = File::open(directory).map_err(|_| "cannot access app directory")?;
-    lock.try_lock().map_err(|_| "app already running")?;
     #[cfg(feature = "proof")]
     let (test, thread) = proof::before_seal();
     let portal = Portal::connect()?;
+    let store =
+        storage::Store::open().map_err(|_| "private storage unavailable or app already running")?;
     #[cfg(feature = "proof")]
     {
         test.send(()).map_err(|_| "seal thread")?;
         thread.join().map_err(|_| "seal probe panicked")??;
     }
     #[cfg(feature = "proof")]
-    return proof::run(&portal);
+    return proof::run(&portal, store);
     #[cfg(not(feature = "proof"))]
-    {
-        let input = File::open("/dev/null").map_err(|_| "cannot open stdin")?;
-        let output = File::options()
-            .write(true)
-            .open("/dev/null")
-            .map_err(|_| "cannot open stdout")?;
-        let pid = portal.spawn(Role::Ui, input, output, None)?;
-        if portal.wait(pid)? != 0 {
-            return Err("isolated window failed");
-        }
-        Ok(())
-    }
+    downloads::run(&portal, store)
 }
 
 fn main() -> ExitCode {

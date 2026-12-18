@@ -1,8 +1,8 @@
 # Security policy and design
 
-**Step 04 preview.** The installed command runs a restricted supervisor. It can launch only the offline UI. Unexpected inherited descriptors, standard streams backed by sockets, missing portal features, failed filters and incorrect child grants stop startup. The demo keeps typed text in the isolated UI process and simulates replies. It has no model loader or HTTP client. Use synthetic prompts only. Launch with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm` to revoke that grant for the run.
+**Step 06 preview.** The restricted supervisor can launch the offline UI and one disposable transfer helper. Only the helper contains an HTTP client. Unexpected inherited descriptors, standard streams backed by sockets, missing portal features, failed filters and incorrect child grants stop startup. The demo keeps typed text in the isolated UI process and simulates replies. The Download, Resume and Restart buttons request real transfers. The UI has no model loader or network access. Use synthetic prompts only. Launch with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm` to revoke that grant for the run.
 
-Only the disposable [proof installation](docs/TESTING.md#installed-isolation-checks) includes worker probes. They use synthetic files and loopback. A successful probe does not establish that native parsers, GPU drivers or future transfer code are safe.
+Only the disposable [proof installation](docs/TESTING.md#installed-isolation-checks) includes worker probes. They use synthetic files and loopback. A successful probe does not establish that native parsers, GPU drivers or the release transfer code are safe.
 
 The following controls are design requirements. Treat any failure of the isolation tests as a release blocker. A GGUF file contains model data, but loading it invokes native parsers, tensor operations and possibly GPU drivers. Inference needs its own sandbox.
 
