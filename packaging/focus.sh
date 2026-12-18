@@ -20,36 +20,4 @@ test -S "${display[0]}"
 test -S "${bus[0]}"
 export SWAYSOCK="${bus[0]}"
 export WAYLAND_DISPLAY="${display[0]##*/}"
-dbus-run-session -- bash -euo pipefail <<'TEST'
-flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm &
-app=$!
-trap 'kill "$app" 2>/dev/null || true' EXIT
-wait_title() {
-    for n in {1..100}; do
-        kill -0 "$app"
-        if swaymsg -t get_tree -r | grep -F "Local LLM · $1" >/dev/null; then
-            echo "Observed $1"
-            return
-        fi
-        sleep 0.1
-    done
-    echo "Missing window state $1" >&2
-    exit 1
-}
-wait_title Chat
-wtype -M ctrl -k 2 -m ctrl
-wait_title Models
-wtype -M ctrl -k d -m ctrl
-wait_title Downloading
-wait_title Models
-wtype -M ctrl -k 1 -m ctrl
-wait_title Chat
-wtype -d 40 'Hello'
-wtype -k Return
-wait_title Streaming
-wait_title Ready
-swaymsg workspace number 2 >/dev/null
-sleep 123
-swaymsg workspace number 1 >/dev/null
-wait_title Unloaded
-TEST
+dbus-run-session -- python3 packaging/focus.py

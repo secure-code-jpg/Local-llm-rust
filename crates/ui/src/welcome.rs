@@ -574,7 +574,8 @@ impl App {
         if title != self.title {
             self.title = title;
             let name = format!("Local LLM · {title}");
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Title(name));
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Title(name));
         }
         if before != s.deadline() {
             shared.1.notify_one();

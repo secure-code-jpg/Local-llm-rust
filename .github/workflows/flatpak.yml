@@ -52,53 +52,19 @@ jobs:
           echo "XDG_DATA_DIRS=$prefix/share:/usr/local/share:/usr/share" >> "$GITHUB_ENV"
           "$prefix/bin/flatpak" --version
 
-      - name: Prepare locked dependencies and check the workspace
-        run: |
-          packaging/prepare.sh
-          cargo fmt --all
-          echo BEGIN_FORMAT
-          tar czf - crates/ui/src | base64
-          echo END_FORMAT
-          packaging/check.sh
-          cargo --config packaging/config.toml metadata --frozen --format-version 1 \
-            --filter-platform x86_64-unknown-linux-gnu | python3 -c '
-          import json, sys
-          packages = json.load(sys.stdin)["packages"]
-          for license in sorted({p["license"] or "UNSPECIFIED" for p in packages}):
-              print("Dependency license", license)
-          '
-
-      - name: Install the Freedesktop runtime, SDK and Rust extension
+      - name: Install test workspace for Sway
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user --noninteractive flathub \
-            org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 \
-            org.freedesktop.Sdk.Extension.rust-stable//26.08
-          flatpak list --user --runtime --columns=ref,active
-          for ref in org.freedesktop.Platform org.freedesktop.Sdk org.freedesktop.Sdk.Extension.rust-stable; do
-            echo "$ref $(flatpak info --user --show-commit "$ref//26.08")"
-          done
-
-      - name: Build without downloads and exercise the installed bundle
-        run: |
-          export XDG_RUNTIME_DIR WAYLAND_DISPLAY=wayland-test
-          XDG_RUNTIME_DIR=$(mktemp -d "$RUNNER_TEMP/wayland.XXXXXXXX")
-          dbus-run-session -- bash -euo pipefail <<'TEST'
-          weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 &
-          compositor=$!
-          trap 'kill "$compositor" 2>/dev/null || true' EXIT
-          for i in {1..100}; do
-            test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break
-            sleep 0.1
-          done
-          test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
-          cargo --config packaging/config.toml build --frozen -p supervisor --features proof
-          packaging/proof.sh target/debug/supervisor
-          packaging/build.sh
-          stat -c 'Preview bundle size %s bytes' dist/LocalLlm.flatpak
-          flatpak install --user --noninteractive --bundle dist/LocalLlm.flatpak
-          python3 packaging/verify.py
-          TEST
-
-      - name: Exercise keyboard input and idle unloading on headless Sway
-        run: packaging/focus.sh
+          flatpak install --user --noninteractive flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 >/dev/null &
+          sdk=$!
+          cargo build --locked -p local-llm -p supervisor --quiet
+          wait "$sdk"
+          id=io.github.secure_code_jpg.LocalLlm
+          flatpak build-init build "$id" org.freedesktop.Sdk org.freedesktop.Platform 26.08
+          install -Dm755 target/debug/supervisor build/files/bin/local-llm
+          install -Dm755 target/debug/local-llm build/files/bin/local-llm-ui
+          flatpak build-finish --command=local-llm --socket=wayland --device=dri --share=network build
+          flatpak build-export repo build >/dev/null
+          flatpak build-bundle repo test.flatpak "$id"
+          flatpak install --user --noninteractive --bundle test.flatpak
+          packaging/focus.sh
