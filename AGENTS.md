@@ -22,7 +22,7 @@ Read [PROGRESS.md](PROGRESS.md), [PLAN.md](PLAN.md) and [SECURITY.md](SECURITY.m
 
 ## Finishing a task
 
-Run relevant [checks](docs/TESTING.md) against the actual changes. Keep missing tools, hardware and unsupported portals visible as unverified gates. A mock passing does not establish real isolation. Never mark a blocked gate complete. Continue independent work when possible.
+Run only the [tests](docs/TESTING.md) critical to your changes. The user will report minor issues later. Conserve tokens by skipping nonessential checks. Keep missing tools, hardware and unsupported portals visible as unverified gates. A mock passing does not establish real isolation. Never mark a blocked gate complete. Continue independent work when possible.
 
 Update [PROGRESS.md](PROGRESS.md) in the same change with step ID, status, checks and outcome, unverified items and the next specific action. Update related docs when behavior changes. Review the final diff for permissions, leaks, dependencies and scope. State what actually works.
 
