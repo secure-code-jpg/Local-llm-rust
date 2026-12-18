@@ -15,6 +15,14 @@ git diff --check
 
 Keep a separate integration suite with real portal, graphics and permission checks. Track unavailable environments as blocked. Apply [build checks](BUILD.md) to both clean and incremental builds. Default CI should contact no inference, model or search provider.
 
+## UI preview checks
+
+Run `packaging/check.sh` after staging dependencies. The egui test sends keyboard events at 360 × 440 and checks that Shift+Enter edits the draft, Enter sends and Esc stops. Fake timestamps exercise unloading without frames and cancellation before verification.
+
+On a disposable CI runner, install the preview and run `packaging/focus.sh` with Sway and wtype available. The test starts its own headless compositor, enters a synthetic prompt, observes streaming and switches workspaces for 123 seconds. It checks the fixed window status on return. Do not send automation input to a personal session.
+
+For a manual check, start a simulated transfer, click Simulate interruption, then Retry. Turn on Lock offline while it resumes and check that progress pauses. Turning the lock off should leave the transfer paused until Resume. Check the visible unfocused case and minimize and restore on your desktop.
+
 ## Installed isolation checks
 
 Use a fresh disposable account on Linux with a session bus, Wayland and the staged build inputs. Start the bus with the compositor environment available to activated services. The [CI workflow](../.github/workflows/flatpak.yml) shows the Weston setup. Run the following from the repository root after preparation.

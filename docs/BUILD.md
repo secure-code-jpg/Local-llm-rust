@@ -1,6 +1,6 @@
 # Build and packaging specification
 
-The preview runs its welcome window as an offline child of a restricted supervisor. Inference and transfer dependencies are reserved for later steps. Keep generated artifacts and model weights outside Git.
+The preview runs Chat, Models and Settings as an offline child of a restricted supervisor. Inference and transfer dependencies are reserved for later steps. Keep generated artifacts and model weights outside Git.
 
 ## Version baseline
 
@@ -70,7 +70,7 @@ The app ID is `io.github.secure_code_jpg.LocalLlm`. The complete runtime grants 
 
 The Step 05 supervisor storage library builds separately. It uses the versions above of serde (derive) and serde_json for strict catalog and state records, sha2 without default features for streaming SHA-256, and rustix (std, fs, process, rand) for Linux directory-relative operations, owner checks, read-only mount checks and OS-generated chat IDs. All offer MIT or Apache-2.0. Tests alone use tempfile 3.27.0 (MIT or Apache-2.0, default features off) for disposable roots. The Flatpak build stages the catalog, including the small pointer fixtures.
 
-The separate core library uses serde 1.0.230 with derive and serde_json 1.0.157 (both MIT OR Apache-2.0) for bounded typed frames. The new transitive pins are itoa 1.0.19 (MIT OR Apache-2.0) and zmij 1.0.23 (MIT). The Flatpak stages the crate so Cargo can resolve the workspace offline. The welcome screen has no dependency on it.
+The separate core library uses serde 1.0.230 with derive and serde_json 1.0.157 (both MIT OR Apache-2.0) for bounded typed frames. The new transitive pins are itoa 1.0.19 (MIT OR Apache-2.0) and zmij 1.0.23 (MIT). The Flatpak stages the crate so Cargo can resolve the workspace offline. The UI calls the core state machine directly for simulated inference. The session has no model or network worker.
 
 ## Step 01 build inputs
 

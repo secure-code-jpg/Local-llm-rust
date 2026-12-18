@@ -1,13 +1,13 @@
 # Progress
 
-**3 of 12 steps verified.** The preview runs in an offline sandbox. Next, [connect the UI to the state machine with a fake engine](PLAN.md#04--deliver-a-usable-ui-without-weights).
+**3 of 12 steps verified.** Step 04 is available as an offline demo. Keyboard and idle behavior on Sway still need confirmation.
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
 | 01 | Flatpak skeleton | Verified | [B1 on GitHub Actions](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50129920138) |
 | 02 | Isolation | Verified | [Installed supervisor and synthetic worker checks](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181758792) |
 | 03 | State machine | Verified | [L1–L3](crates/core/tests/lifecycle.rs) and [frame tests](crates/core/tests/wire.rs) |
-| 04 | UI | Ready | Mock flow and compositor tests |
+| 04 | UI | In progress | Mock flow passed in egui. Sway workspace test remains unverified. |
 | 05 | Catalog and storage | In progress | M1–M3 pass locally. Confirm the read-only handoff inside the sandbox. |
 | 06 | Downloads | Pending | Transfer tests and verified artifact |
 | 07 | CPU | Pending | Offline inference and cancellation |
@@ -16,6 +16,12 @@
 | 10 | SearXNG | Pending | One-request capture and hostile-result tests |
 | 11 | Security and performance | Pending | Review and sanitized measurements |
 | 12 | Packaging | Pending | Reproducible install and release checklist |
+
+## Step 04 · 2026-12-18
+
+- Chat, Models and Settings use a session-only simulator with the core state machine. No weights, real transfers, history writes or search requests.
+- [CI](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50186562813) passed Rust tests, including compact keyboard navigation, Shift+Enter, cancellation and synthetic timer expiry. Release packaging and Weston launch passed. Sway automation failed in that run. The separate keyboard harness remains available for manual verification.
+- Recheck focus loss and return on a real compositor. The timer uses elapsed monotonic time. Suspend behavior remains unverified.
 
 ## Step 02 · 2026-12-18 · [PR #2](https://github.com/secure-code-jpg/Local-llm-rust/pull/2)
 

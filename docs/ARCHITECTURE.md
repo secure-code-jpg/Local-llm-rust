@@ -91,6 +91,12 @@ Start with [eframe's logic hook](https://docs.rs/eframe/latest/eframe/trait.App.
 
 **Teardown.** Cooperatively stop at safe token/batch boundaries. Free the sampler, context, model, backend and file handles in ownership order and exit. After a two-second grace period use portal `SpawnSignal` for the tracked job, escalate after one more second if needed and await `SpawnExited`. Never signal a raw host PID. If teardown is unconfirmed, report a blocked state and refuse a second worker. Remove all parent-side model handles and discard stale tokens. GPU driver cleanup may lag. Reclaimable filesystem cache can persist.
 
+## Step 04 preview
+
+The isolated UI owns a synthetic session. It drives the core state machine directly with mock worker events. A single thread waits on a condition variable for the earliest simulated transfer, token or idle deadline. The logic hook relays focus even when paint is skipped. Returning to the window rechecks the deadline before cancelling it. Each session is bounded to 32 turns and each draft to 4,096 UTF-8 bytes at send time. No token backlog is retained outside the conversation.
+
+Settings are session-only. Downloads, verification, installation and model output are synthetic. The search endpoint field is inert. The speaker and prompt never appear in the window title. Real workers will require the supervisor-owned timer, validated IPC, storage and permission checks described above. The demo uses elapsed monotonic time and does not promise to include time suspended.
+
 ## UI contract
 
 - **Chat** — model picker, clear local/search state, message list, editable draft, Send, Stop, Unload now, New and Delete chat. Show loading, streaming, background unload and failure states. Keep scroll position when reading older messages. Enter sends and Shift+Enter inserts a newline. Show tokens/s and actual backend only when known.

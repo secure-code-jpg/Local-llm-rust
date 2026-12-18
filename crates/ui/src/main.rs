@@ -5,6 +5,7 @@ use std::{env, ffi::OsStr, path::Path, process::ExitCode};
 
 use eframe::egui;
 
+mod demo;
 mod welcome;
 
 const APP_ID: &str = "io.github.secure_code_jpg.LocalLlm";
@@ -36,15 +37,15 @@ fn main() -> ExitCode {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_app_id(APP_ID)
-            .with_inner_size([720.0, 480.0])
-            .with_min_inner_size([360.0, 320.0]),
+            .with_inner_size([880.0, 650.0])
+            .with_min_inner_size([360.0, 440.0]),
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
     match eframe::run_native(
         "Local LLM",
         options,
-        Box::new(|_| Ok(Box::new(welcome::Welcome))),
+        Box::new(|cc| Ok(Box::new(welcome::App::new(cc.egui_ctx.clone())))),
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => {
