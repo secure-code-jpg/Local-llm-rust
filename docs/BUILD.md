@@ -1,6 +1,6 @@
 # Build and packaging specification
 
-The preview runs Chat, Models and Settings as an offline child of a restricted supervisor. Inference and transfer dependencies are reserved for later steps. Keep generated artifacts and model weights outside Git.
+The preview runs Chat, Models and Settings as an offline child of a restricted supervisor. Only the isolated CPU worker links the native engine. Transfers remain disabled. Keep generated artifacts and model weights outside Git.
 
 ## Version baseline
 
@@ -83,6 +83,12 @@ org.freedesktop.Sdk.Extension.rust-stable 93b293587a9f7bb490c6ed51e8b2647a99e206
 ```
 
 CI prints the declared licenses in the Linux Cargo graph. The embedded fonts add OFL-1.1 and Ubuntu-font-1.0 terms. Include their notices and the third-party code notices in the release review. The preview is a development build.
+
+## Step 07 CPU build
+
+Connected preparation requires curl, tar, sha256sum and libclang development headers. It verifies the source archive for the pinned MIT-licensed llama.cpp revision and runs a host-only bindgen 0.73.2 tool (BSD-3-Clause, runtime loading only). The Flatpak SDK consumes the same headers, sources and generated allowlist offline. Move both `vendor/` and `native/` aside when refreshing. Never commit either directory.
+
+For local linking after preparation run `packaging/native.sh` from the repository root with CMake, Ninja and a C++ compiler. Only static CPU archives are linked into `local-llm-cpu`. The build disables host-native tuning, plugin loading, GPU backends, OpenMP, server, tools and downloads. The x86-64 CPU build targets AVX2, BMI2, FMA and F16C. The worker uses at most eight available CPU threads.
 
 ## Later native builds
 

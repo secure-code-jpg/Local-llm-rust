@@ -135,6 +135,7 @@ impl Portal {
         #[cfg(not(feature = "proof"))]
         let command = match role {
             Role::Ui => "/app/bin/local-llm-ui",
+            Role::Cpu => "/app/bin/local-llm-cpu",
             _ => return Err("worker disabled"),
         };
         #[cfg(feature = "proof")]
@@ -220,6 +221,43 @@ impl Portal {
             return Err("invalid process identifier");
         }
         Ok(pid)
+    }
+
+    #[cfg(not(feature = "proof"))]
+    pub fn reap_cpu(&self, pid: u32) -> Result<()> {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        // Wake only while draining an explicitly closed worker. Never signal a
+        // host PID or allow a replacement before a matching SpawnExited.
+        let timer = glib::timeout_add_local(Duration::from_secs(1), || glib::ControlFlow::Continue);
+        let mut next = 2;
+        let result = loop {
+            if self.exits.borrow().get(&pid).is_some_and(Option::is_some) {
+                break self.wait(pid).map(|_| ());
+            }
+            let elapsed = start.elapsed().as_secs();
+            if elapsed >= 6 || self.connection.is_closed() {
+                break Err("worker exit unconfirmed");
+            }
+            if elapsed >= next && next <= 3 {
+                let signal = if next == 2 { 15u32 } else { 9u32 };
+                let _ = self.connection.call_sync(
+                    Some(NAME),
+                    PATH,
+                    NAME,
+                    "SpawnSignal",
+                    Some(&(pid, signal, false).to_variant()),
+                    None,
+                    DBusCallFlags::NONE,
+                    1000,
+                    gio::Cancellable::NONE,
+                );
+                next += 1;
+            }
+            glib::MainContext::default().iteration(true);
+        };
+        timer.remove();
+        result
     }
 
     pub fn wait(&self, pid: u32) -> Result<u32> {

@@ -1,6 +1,6 @@
 # Security policy and design
 
-**Step 04 preview.** The installed command runs a restricted supervisor. It can launch only the offline UI. Unexpected inherited descriptors, standard streams backed by sockets, missing portal features, failed filters and incorrect child grants stop startup. The demo keeps typed text in the isolated UI process and simulates replies. It has no model loader or HTTP client. Use synthetic prompts only. Launch with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm` to revoke that grant for the run.
+**Step 07 preview.** The supervisor can start the offline UI and one CPU worker. Empty stores retain the simulator. For installed files the supervisor verifies the selected catalog object before portal exposure. The offline worker checks its profile, read-only mount and file identity before opening the verified descriptor with llama.cpp. Only the worker links native inference. History stays in memory. Transfers and search are disabled. Launch with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm` to revoke the outer network grant.
 
 Only the disposable [proof installation](docs/TESTING.md#installed-isolation-checks) includes worker probes. They use synthetic files and loopback. A successful probe does not establish that native parsers, GPU drivers or future transfer code are safe.
 

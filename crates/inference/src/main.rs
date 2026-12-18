@@ -1,0 +1,159 @@
+#![forbid(unsafe_code)]
+use engine_sys::{Engine, Token};
+use inference::{Visible, prompt};
+use local_llm_core::{
+    Command, Id,
+    cpu::{ANSWER, Finish, Reply, ToWorker, send},
+    wire,
+};
+use sandbox::{Result, Role};
+use std::{
+    io,
+    process::ExitCode,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+};
+use storage::{Artifact, Binding, artifact};
+
+struct Output {
+    buf: Vec<u8>,
+}
+impl Output {
+    fn write(&mut self, msg: Reply) -> Result<()> {
+        send(&mut io::stdout().lock(), &msg, &mut self.buf).map_err(|_| "output")
+    }
+}
+
+struct Decoder<'a> {
+    engine: Engine<'a>,
+    stop: &'a AtomicBool,
+    model: &'static Artifact,
+    tokens: Vec<Token>,
+    out: Output,
+}
+
+impl Decoder<'_> {
+    fn run(&mut self, turn: Id, question: &str, history: &[(String, String)]) -> Result<Finish> {
+        let (n, trimmed) = match prompt(
+            &mut self.tokens,
+            self.model.thinking,
+            question,
+            history,
+            |text, buf| self.engine.tokenize(text, true, buf),
+        ) {
+            Ok(fit) => fit,
+            Err(reason) => return Ok(reason),
+        };
+        if trimmed {
+            self.out.write(Reply::Trimmed(turn))?;
+        }
+        self.engine.reset();
+        self.engine.decode(&self.tokens[..n])?;
+        let mut visible = Visible::new(self.model.thinking);
+        let mut piece = [0u8; 4096];
+        let mut remaining = ANSWER;
+        for index in 0..self.model.max_new_tokens {
+            if self.stop.load(Ordering::Relaxed) {
+                return Ok(Finish::Stopped);
+            }
+            let Some((token, len)) = self.engine.sample(&mut piece)? else {
+                return Ok(if visible.complete() {
+                    Finish::Complete
+                } else {
+                    Finish::InvalidText
+                });
+            };
+            let bytes = piece.get(..len).ok_or("piece overflow")?;
+            let status = visible.push(bytes, |text| {
+                remaining = remaining.checked_sub(text.len()).ok_or(Finish::Limit)?;
+                self.out
+                    .write(Reply::Text(turn, text.to_owned()))
+                    .map_err(|_| Finish::Stopped)
+            });
+            if let Err(reason) = status {
+                return Ok(reason);
+            }
+            if index + 1 < self.model.max_new_tokens {
+                self.engine.decode(&[token])?;
+            }
+        }
+        Ok(Finish::Limit)
+    }
+}
+
+fn main() -> ExitCode {
+    if run().is_ok() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn run() -> Result<()> {
+    sandbox::enter(Role::Cpu)?;
+    sandbox::context(Role::Cpu)?;
+    let mut input = vec![0; wire::PROMPT];
+    let binding: Binding = wire::read(io::stdin().lock(), &mut input).map_err(|_| "binding")?;
+    let file = binding.open().map_err(|_| "unverified mount")?;
+    let generation = binding.generation;
+    let model = artifact(binding.model);
+    let stop = Arc::new(AtomicBool::new(false));
+    let cancel = stop.clone();
+    let (tx, rx) = mpsc::sync_channel(1);
+    // Read Stop while the owner is inside a native CPU graph. The supervisor
+    // permits a single turn and only sends a new Run after Done.
+    std::thread::spawn(move || {
+        let mut active = None;
+        let mut pipe = io::stdin().lock();
+        while let Ok(ToWorker(req)) = wire::read(&mut pipe, &mut input) {
+            match req.command {
+                Command::Run {
+                    generation: g,
+                    turn,
+                    prompt,
+                } if g == generation => {
+                    active = Some(turn);
+                    cancel.store(false, Ordering::Relaxed);
+                    if tx.try_send((turn, prompt, req.history)).is_err() {
+                        break;
+                    }
+                }
+                Command::Stop {
+                    generation: g,
+                    turn,
+                } if g == generation && active == Some(turn) => {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+                _ => break,
+            }
+        }
+        cancel.store(true, Ordering::Relaxed);
+    });
+    let budget = model
+        .context_tokens
+        .checked_sub(model.max_new_tokens)
+        .ok_or("budget")?;
+    let mut decoder = Decoder {
+        engine: Engine::load(&file, model.context_tokens, &stop)?,
+        model,
+        stop: &stop,
+        tokens: vec![Token::default(); budget as usize],
+        out: Output {
+            buf: vec![0; wire::CONTROL + 4],
+        },
+    };
+    decoder.out.write(Reply::Ready)?;
+    for (turn, question, history) in rx {
+        let outcome = decoder.run(turn, &question, &history);
+        let reason = if stop.load(Ordering::Relaxed) {
+            Finish::Stopped
+        } else {
+            outcome?
+        };
+        decoder.out.write(Reply::Done(turn, reason))?;
+    }
+    Ok(())
+}

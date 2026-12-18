@@ -1,5 +1,10 @@
 use crate::{ModelId, artifact, files::Dir, index};
+use local_llm_core::{
+    Id,
+    wire::{Direction, Message},
+};
 use rustix::fs::{self, OFlags, StatVfsMountFlags};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{File, Permissions},
@@ -67,6 +72,17 @@ struct Stamp {
 }
 
 impl Stamp {
+    fn check_bound(self, file: &File) -> io::Result<()> {
+        if fs::fcntl_getfl(file)?.intersects(OFlags::WRONLY | OFlags::RDWR | OFlags::PATH)
+            || !fs::fstatvfs(file)?
+                .f_flag
+                .contains(StatVfsMountFlags::RDONLY)
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        self.matches(file)
+    }
+
     fn read(file: &File, pin: Pin) -> io::Result<Self> {
         let meta = file.metadata()?;
         if !meta.is_file()
@@ -165,7 +181,7 @@ impl Models {
         *cached = Some(stamp);
         Ok(Handoff {
             dir: &self.dir,
-            name,
+            id,
             path,
             cached,
         })
@@ -175,12 +191,68 @@ impl Models {
 /// Pins one verified inode without retaining a readable mapping or a writable handle.
 pub struct Handoff<'a> {
     dir: &'a Dir,
-    name: &'static str,
+    id: ModelId,
     path: File,
     cached: &'a mut Option<Stamp>,
 }
 
+/// Sent only on a fresh worker's private pipe. Never accept paths from IPC.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Binding {
+    pub generation: Id,
+    pub model: ModelId,
+    device: u64,
+    inode: u64,
+    changed: (i64, i64),
+    modified: (i64, i64),
+}
+
+impl Message for Binding {
+    const DIRECTION: Direction = Direction::Binding;
+}
+
+impl Binding {
+    /// Called only after the CPU sandbox checks. Match the supervisor's
+    /// verified inode, including times, on a read-only bind before native code.
+    pub fn open(&self) -> io::Result<File> {
+        let path = std::env::home_dir()
+            .ok_or(ErrorKind::NotFound)?
+            .join(".var/app/io.github.secure_code_jpg.LocalLlm/data/models")
+            .join(artifact(self.model).filename);
+        let file = File::from(fs::openat2(
+            fs::CWD,
+            path,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
+            fs::Mode::empty(),
+            fs::ResolveFlags::NO_SYMLINKS,
+        )?);
+        let stamp = Stamp {
+            device: self.device,
+            inode: self.inode,
+            changed: self.changed,
+            modified: self.modified,
+            pin: self.model.into(),
+        };
+        stamp.check_bound(&file)?;
+        Ok(file)
+    }
+}
+
 impl Handoff<'_> {
+    pub fn binding(&mut self, generation: Id) -> io::Result<Binding> {
+        self.recheck(None)?;
+        let stamp = self.cached.ok_or(ErrorKind::InvalidData)?;
+        Ok(Binding {
+            generation,
+            model: self.id,
+            device: stamp.device,
+            inode: stamp.inode,
+            changed: stamp.changed,
+            modified: stamp.modified,
+        })
+    }
+
     /// For the portal's sandbox-expose-fd-ro option only.
     pub fn exposure(&mut self) -> io::Result<BorrowedFd<'_>> {
         self.recheck(None)?;
@@ -196,16 +268,9 @@ impl Handoff<'_> {
         // Any uncertainty invalidates the handoff and the session cache together.
         let stamp = self.cached.take().ok_or(ErrorKind::InvalidData)?;
         if let Some(file) = bound {
-            if fs::fcntl_getfl(file)?.intersects(OFlags::WRONLY | OFlags::RDWR | OFlags::PATH)
-                || !fs::fstatvfs(file)?
-                    .f_flag
-                    .contains(StatVfsMountFlags::RDONLY)
-            {
-                return Err(ErrorKind::PermissionDenied.into());
-            }
-            stamp.matches(file)?;
+            stamp.check_bound(file)?;
         }
-        stamp.matches(&self.dir.pin(self.name)?)?;
+        stamp.matches(&self.dir.pin(artifact(self.id).filename)?)?;
         stamp.matches(&self.path)?;
         *self.cached = Some(stamp);
         Ok(())

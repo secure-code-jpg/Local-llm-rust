@@ -1,6 +1,6 @@
 # Progress
 
-**3 of 12 steps verified.** Step 04 is available as an offline demo. Keyboard and idle behavior on Sway still need confirmation.
+**3 of 12 steps verified.** Step 07 adds a CPU worker for pre-provisioned catalog files. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
@@ -10,12 +10,18 @@
 | 04 | UI | In progress | Mock flow passed in egui. Sway workspace test remains unverified. |
 | 05 | Catalog and storage | In progress | M1–M3 pass locally. Confirm the read-only handoff inside the sandbox. |
 | 06 | Downloads | Pending | Transfer tests and verified artifact |
-| 07 | CPU | Pending | Offline inference and cancellation |
+| 07 | CPU | In progress | Verify the installed offline Fast worker, Stop and recovery |
 | 08 | Vulkan | Pending | Real offload and fallback |
 | 09 | Memory recovery | Pending | Background timer, worker exit, repeated measurements |
 | 10 | SearXNG | Pending | One-request capture and hostile-result tests |
 | 11 | Security and performance | Pending | Review and sanitized measurements |
 | 12 | Packaging | Pending | Reproducible install and release checklist |
+
+## Step 07 · 2026-12-18 · step-07/cpu-inference
+
+- Added a separate CPU-only worker, bounded UI and supervisor pipes, descriptor verification, reviewed text templates, context budgeting, UTF-8 streaming and cancellation. Empty stores retain the simulator. No download or search path was added to the app.
+- Built the pinned CPU library and linked the worker locally. Frozen workspace Clippy and the template, budget and split-output tests passed. The development host lacks Flatpak.
+- Next, run the [disposable CPU test](docs/TESTING.md#cpu-reference) with networking revoked. Verify an installed Fast reply after Stop. Other weights and physical hardware performance remain unverified.
 
 ## Step 04 · 2026-12-18
 

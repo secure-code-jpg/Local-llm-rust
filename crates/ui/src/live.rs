@@ -1,0 +1,211 @@
+//! Only the offline UI owns visible chat. No model handles cross these pipes.
+use crate::demo::{Install, Session};
+use eframe::egui;
+use local_llm_core::{
+    Command, Event, Id, Worker,
+    cpu::{Finish, Notice, Reply, Request, send},
+    wire,
+};
+use std::{
+    io,
+    sync::{Arc, Condvar, Mutex, mpsc},
+    thread,
+    time::{Duration, Instant},
+};
+
+pub struct Cpu {
+    tx: mpsc::SyncSender<Request>,
+    generation: Option<Id>,
+    loading: Option<usize>,
+    turn: Option<Id>,
+    stopping: bool,
+    closing: bool,
+    complete: [bool; 32],
+}
+
+impl Cpu {
+    pub fn status(&self) -> Option<&'static str> {
+        if self.closing {
+            Some("Unloading…")
+        } else if self.stopping {
+            Some("Stopping…")
+        } else if self.loading.is_some() {
+            Some("Checking and loading…")
+        } else if self.turn.is_some() {
+            Some("Streaming")
+        } else {
+            None
+        }
+    }
+
+    pub fn dispatch(
+        &mut self,
+        command: Command,
+        turns: &[(String, String)],
+        note: &mut &'static str,
+    ) {
+        let mut history = Vec::new();
+        match &command {
+            Command::Load { generation, model } => {
+                *note = "";
+                self.generation = Some(*generation);
+                self.loading = Some(*model as usize);
+            }
+            Command::Run { turn, .. } => {
+                self.turn = Some(*turn);
+                *note = "";
+                // Even worst-case JSON escaping must fit one prompt frame.
+                let mut left = 32 * 1024;
+                for (i, pair) in turns.iter().enumerate().rev().skip(1) {
+                    if !self.complete[i] {
+                        continue;
+                    }
+                    let size = pair.0.len() + pair.1.len();
+                    if size > left {
+                        *note = "Older turns were left out of this response.";
+                        break;
+                    }
+                    left -= size;
+                    history.push(pair.clone());
+                }
+                history.reverse();
+            }
+            Command::Stop { .. } => self.stopping = true,
+            Command::Shutdown(_) => self.closing = true,
+        }
+        if self.tx.try_send(Request { command, history }).is_err() {
+            // Losing the control channel must also end the portal session.
+            std::process::exit(1);
+        }
+    }
+}
+
+impl Session {
+    pub fn clear(&mut self) {
+        self.turns.clear();
+        self.note = "";
+        if let Some(cpu) = &mut self.cpu {
+            cpu.complete.fill(false);
+        }
+    }
+    fn notice(&mut self, msg: Notice, now: Duration) {
+        let Some(cpu) = &mut self.cpu else { return };
+        let event = match msg {
+            Notice::Worker(g, report) if cpu.generation == Some(g) && !cpu.closing => {
+                let worker = match report {
+                    Reply::Ready => {
+                        self.loaded = cpu.loading.take();
+                        Worker::Ready
+                    }
+                    Reply::Text(turn, text) if cpu.turn == Some(turn) => Worker::Token {
+                        turn,
+                        text: text.into(),
+                    },
+                    Reply::Trimmed(turn) if cpu.turn == Some(turn) => {
+                        self.note = "Older turns were left out of this response.";
+                        return;
+                    }
+                    Reply::Done(turn, reason) if cpu.turn == Some(turn) => {
+                        cpu.turn = None;
+                        let reason = if cpu.stopping {
+                            Finish::Stopped
+                        } else {
+                            reason
+                        };
+                        cpu.stopping = false;
+                        if let Some((_, answer)) = self.turns.last_mut() {
+                            let suffix = match reason {
+                                Finish::Complete if !answer.trim().is_empty() => "",
+                                Finish::Complete => "No visible reply.",
+                                Finish::Stopped => " [Stopped]",
+                                Finish::TooLong => "Shorten the question to fit the model context.",
+                                Finish::Limit => " [Output limit reached]",
+                                Finish::InvalidText => " [Invalid text or reserved control marker]",
+                            };
+                            answer.push_str(suffix);
+                            cpu.complete[self.turns.len() - 1] = suffix.is_empty();
+                        }
+                        Worker::Finished { turn }
+                    }
+                    _ => return,
+                };
+                Event::Worker(g, worker)
+            }
+            Notice::Exited(g, failed) if cpu.generation == Some(g) => {
+                self.loaded = None;
+                cpu.generation = None;
+                cpu.loading = None;
+                cpu.turn = None;
+                cpu.closing = false;
+                cpu.stopping = false;
+                if failed {
+                    self.note =
+                        "CPU worker failed. Check the model and available memory, then retry.";
+                    if let Some((_, a)) = self.turns.last_mut()
+                        && a.is_empty()
+                    {
+                        a.push_str("No reply. Retry when ready.");
+                    }
+                }
+                Event::EngineExited(g)
+            }
+            _ => return,
+        };
+        self.apply(event, now);
+    }
+}
+
+pub fn connect(
+    shared: Arc<(Mutex<Session>, Condvar)>,
+    ctx: egui::Context,
+    start: Instant,
+    inventory: [bool; 4],
+) {
+    let (tx, rx) = mpsc::sync_channel(4);
+    {
+        let mut s = shared.0.lock().unwrap();
+        s.files = inventory.map(|installed| {
+            if installed {
+                Install::Ready
+            } else {
+                Install::Empty
+            }
+        });
+        s.cpu = Some(Cpu {
+            tx,
+            generation: None,
+            loading: None,
+            turn: None,
+            stopping: false,
+            closing: false,
+            complete: [false; 32],
+        });
+    }
+    thread::spawn(move || {
+        let mut buf = vec![0; wire::PROMPT + 4];
+        let mut pipe = io::stdout().lock();
+        for req in rx {
+            if send(&mut pipe, &req, &mut buf).is_err() {
+                std::process::exit(1);
+            }
+        }
+    });
+    thread::spawn(move || {
+        let mut buf = vec![0; wire::CONTROL];
+        let mut input = io::stdin().lock();
+        while let Ok(report) = wire::read::<Notice>(&mut input, &mut buf) {
+            let mut s = shared.0.lock().unwrap();
+            if s.closed {
+                return;
+            }
+            s.notice(report, start.elapsed());
+            let repaint = !s.background;
+            drop(s);
+            shared.1.notify_one();
+            if repaint {
+                ctx.request_repaint();
+            }
+        }
+        std::process::exit(1);
+    });
+}

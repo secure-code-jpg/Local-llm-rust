@@ -19,3 +19,5 @@ __pycache__/
 .env.*
 /local-data/
 /private/
+
+/native/

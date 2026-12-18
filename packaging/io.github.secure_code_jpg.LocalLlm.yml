@@ -20,7 +20,10 @@ modules:
         CARGO_NET_OFFLINE: 'true'
     build-commands:
       - rustc --version
-      - cargo build --frozen --release --workspace
+      - sh native.sh
+      - cargo build --frozen --release --workspace --exclude bindings
+      - install -Dm755 target/release/local-llm-cpu /app/bin/local-llm-cpu
+      - install -Dm644 native/llama/LICENSE /app/share/licenses/local-llm/llama.cpp-MIT
       - install -Dm755 target/release/supervisor /app/bin/local-llm
       - install -Dm755 target/release/local-llm /app/bin/local-llm-ui
       - install -Dm644 -t /app/share/applications io.github.secure_code_jpg.LocalLlm.desktop
@@ -28,6 +31,14 @@ modules:
       - install -Dm644 -t /app/share/icons/hicolor/scalable/apps io.github.secure_code_jpg.LocalLlm.svg
       - install -Dm644 LICENSE /app/share/licenses/local-llm/LICENSE
     sources:
+      - type: file
+        path: native.sh
+      - type: file
+        path: ../native/bindings.rs
+        dest: native
+      - type: dir
+        path: ../native/llama
+        dest: native/llama
       - type: dir
         path: ../catalog
         dest: catalog

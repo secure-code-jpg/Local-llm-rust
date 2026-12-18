@@ -80,11 +80,14 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(ctx: egui::Context) -> Self {
+    pub fn new(ctx: egui::Context, inventory: [bool; 4]) -> Self {
         let session: Shared = Arc::default();
         let shared = session.clone();
         let start = Instant::now();
-        // A single sleeper owns all simulated deadlines. No token queue, frame
+        if inventory.contains(&true) {
+            crate::live::connect(session.clone(), ctx.clone(), start, inventory);
+        }
+        // A single sleeper owns all idle and simulated deadlines. No token queue, frame
         // polling or renderer dependency. Never call egui with the mutex held.
         std::thread::spawn(move || {
             let (lock, wake) = &*shared;
@@ -112,7 +115,11 @@ impl App {
             session,
             start,
             tab: 0,
-            selected: 2,
+            selected: if inventory[2] {
+                2
+            } else {
+                inventory.iter().position(|&x| x).unwrap_or(2)
+            },
             draft: String::new(),
             prefs: Prefs::default(),
             confirm: None,
@@ -160,7 +167,7 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Discard this chat and draft?");
                 if ui.button("Discard").clicked() {
-                    s.turns.clear();
+                    s.clear();
                     self.draft.clear();
                     self.confirm = None;
                     self.focus_editor = true;
@@ -262,7 +269,9 @@ impl App {
                         );
                         hint(
                             ui,
-                            if ready {
+                            if s.cpu.is_some() {
+                                "Only locally installed models can answer. Chats stay in this session."
+                            } else if ready {
                                 "Replies are simulated. Your messages stay in this window."
                             } else {
                                 "Try the full workflow with simulated files and replies."
@@ -284,7 +293,7 @@ impl App {
                     ui.label(RichText::new("You").strong().color(MUTED));
                     ui.add(egui::Label::new(question.as_str()).wrap().selectable(true));
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Local LLM  /  Demo").strong().color(MINT));
+                    ui.label(RichText::new(if s.cpu.is_some() {"Local LLM  /  CPU"} else {"Local LLM  /  Demo"}).strong().color(MINT));
                     ui.add(
                         egui::Label::new(if answer.is_empty() {
                             s.status()
@@ -300,17 +309,24 @@ impl App {
     }
     fn models(&mut self, ui: &mut Ui, s: &mut Session, now: Duration) {
         ui.heading("Models");
-        hint(
-            ui,
-            format!(
-                "Ctrl+D downloads or resumes {} in this demo.",
-                NAMES[self.selected]
-            ),
-        );
-        hint(
-            ui,
-            "Simulated downloads only. No files are written or fetched.",
-        );
+        if s.cpu.is_some() {
+            hint(
+                ui,
+                "Files are verified before loading. Downloads are unavailable.",
+            );
+        } else {
+            hint(
+                ui,
+                format!(
+                    "Ctrl+D downloads or resumes {} in this demo.",
+                    NAMES[self.selected]
+                ),
+            );
+            hint(
+                ui,
+                "Simulated downloads only. No files are written or fetched.",
+            );
+        }
         for (i, (name, publisher, size, purpose)) in MODELS_INFO.iter().enumerate() {
             ui.add_space(5.0);
             card().show(ui, |ui| {
@@ -322,6 +338,9 @@ impl App {
                 });
                 hint(ui, format!("{purpose}  ·  {publisher}  /  Q4_K_M"));
                 ui.horizontal_wrapped(|ui| match s.files[i] {
+                    Install::Empty if s.cpu.is_some() => {
+                        hint(ui, "Not installed");
+                    }
                     Install::Empty | Install::Paused(_) => {
                         let title = if s.failure == Some(i) {
                             "Retry"
@@ -360,6 +379,17 @@ impl App {
                             self.selected = i;
                             self.navigate(0);
                         }
+                        if s.cpu.is_some() {
+                            hint(
+                                ui,
+                                if s.loaded == Some(i) {
+                                    "Verified"
+                                } else {
+                                    "Installed"
+                                },
+                            );
+                            return;
+                        }
                         if self.confirm == Some(i) {
                             if ui.button("Confirm delete").clicked() {
                                 s.apply(Action::Delete(MODELS[i]), now);
@@ -379,6 +409,21 @@ impl App {
     }
     fn settings(&mut self, ui: &mut Ui, s: &mut Session) {
         ui.heading("Settings");
+        if s.cpu.is_some() {
+            hint(
+                ui,
+                "CPU only. Model presets set context and output limits. Decoding is greedy.",
+            );
+            hint(
+                ui,
+                "History is session-only. Downloads and search are disabled.",
+            );
+            hint(
+                ui,
+                "Idle models unload after two minutes without focus. Returning never reloads a model.",
+            );
+            return;
+        }
         hint(
             ui,
             "Ctrl+1 Chat    Ctrl+2 Models    Ctrl+3 Settings    Esc Stop",
@@ -513,7 +558,8 @@ impl App {
                     hint(
                         ui,
                         format!(
-                            "Demo  /  {}  /  {}",
+                            "{}  /  {}  /  {}",
+                            if s.cpu.is_some() { "CPU" } else { "Demo" },
                             s.loaded.map_or("No weights", |i| NAMES[i]),
                             s.status()
                         ),
@@ -522,6 +568,9 @@ impl App {
                         s.stop(now);
                     }
                 });
+                if !s.note.is_empty() {
+                    hint(ui, s.note);
+                }
                 if let Some((i, _)) = s.transfer {
                     let status = match s.files[i] {
                         Install::Download(p) => format!("{p}%"),
@@ -606,7 +655,7 @@ mod tests {
     #[test]
     fn keyboard_flow_at_minimum_width() {
         let ctx = egui::Context::default();
-        let mut app = App::new(ctx.clone());
+        let mut app = App::new(ctx.clone(), [false; 4]);
         let frame = |app: &mut App, events| {
             let input = egui::RawInput {
                 events,
