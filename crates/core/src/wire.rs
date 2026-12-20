@@ -19,6 +19,10 @@ pub enum Direction {
     Inference,
     Transfer,
     ToInference,
+    ModelAction,
+    ModelStatus,
+    ToTransfer,
+    TransferHeaders,
 }
 
 pub trait Message: Serialize {

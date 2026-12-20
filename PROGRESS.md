@@ -1,6 +1,6 @@
 # Progress
 
-**3 of 12 steps verified.** Step 04 is available as an offline demo. Keyboard and idle behavior on Sway still need confirmation.
+**3 of 12 steps verified.** Step 06 adds explicit downloads alongside the offline demo. Installed transfer checks remain open.
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
@@ -9,13 +9,20 @@
 | 03 | State machine | Verified | [L1–L3](crates/core/tests/lifecycle.rs) and [frame tests](crates/core/tests/wire.rs) |
 | 04 | UI | In progress | Mock flow passed in egui. Sway workspace test remains unverified. |
 | 05 | Catalog and storage | In progress | M1–M3 pass locally. Confirm the read-only handoff inside the sandbox. |
-| 06 | Downloads | Pending | Transfer tests and verified artifact |
+| 06 | Downloads | In progress | Fast digest confirmed independently. Verify installed transfer, cancellation and offline restart. |
 | 07 | CPU | Pending | Offline inference and cancellation |
 | 08 | Vulkan | Pending | Real offload and fallback |
 | 09 | Memory recovery | Pending | Background timer, worker exit, repeated measurements |
 | 10 | SearXNG | Pending | One-request capture and hostile-result tests |
 | 11 | Security and performance | Pending | Review and sanitized measurements |
 | 12 | Packaging | Pending | Reproducible install and release checklist |
+
+## Step 06 · 2026-12-18 · `step-06/downloads`
+
+- **Delivered.** Download, Cancel, Resume, Restart and Delete file use supervisor-owned private storage. Ctrl+D and Try demo stay synthetic. Each approved transfer gets a fresh helper, no display or model mount, one pinned destination flow and bounded pipes. No new Flatpak grants.
+- **Checks.** Rustfmt, workspace Clippy, proof Clippy and 21 tests across the four changed application packages passed. Synthetic checks cover status and range errors, mixed DNS answers, redirect limits, cancellation, validator changes, truncated and corrupt input and preservation of an existing model. The two 64 KiB streaming buffers bound application payload storage independently of file size. No model parsing or GPU work.
+- **Authorized probe.** All four immutable Hub routes redirected to `us.aws.cdn.hf.co`. A separate isolated client streamed Fast once and discarded it. All 532,517,120 bytes and the SHA-256 matched the catalog. The test used the cloud transport, so it does not establish installed helper behavior. No signed URLs or weights were retained.
+- **Next.** Complete N1–N4 on the installed Flatpak, including interrupted transfer, cancellation during DNS, resume, denial under the network override and an offline restart with the verified file. The [first installed cancellation check](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50300952988) caught a helper surviving launcher-only termination. Target the portal-created group and require both exit and byte-pipe closure. Keep the separate Step 04 and Step 05 checks open.
 
 ## Step 04 · 2026-12-18
 

@@ -13,3 +13,4 @@ workspace = true
 local-llm-core = { path = "../core" }
 sandbox = { path = "../sandbox" }
 eframe = { version = "=0.38.1", default-features = false, features = ["wayland", "glow", "default_fonts"] }
+rustix = { version = "=1.1.6", features = ["fs"] }

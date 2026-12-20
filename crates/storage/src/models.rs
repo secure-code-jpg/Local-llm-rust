@@ -1,4 +1,6 @@
+mod download;
 use crate::{ModelId, artifact, files::Dir, index};
+pub use download::Staged;
 use rustix::fs::{self, OFlags, StatVfsMountFlags};
 use sha2::{Digest, Sha256};
 use std::{

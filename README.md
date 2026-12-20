@@ -2,16 +2,22 @@
 
 A small, local chat client for Linux, planned with Codex. The design uses Rust and egui on Wayland, with llama.cpp for inference and Vulkan for GPU acceleration. Flatpak is the only distribution target.
 
-**Step 04 · Interactive demo.** Explore Chat, Models and Settings with simulated downloads and replies. Everything stays in memory for this session. No weights, inference, web requests or saved conversations yet. Use Flatpak 1.18.6 with the v8 spawn portal. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
+**Step 06 · Download preview.** In Models, **Download** saves the selected GGUF from Hugging Face to private storage. Nothing downloads on launch. Chat still simulates replies. This build never parses weights, contacts a search provider or saves chats. Use Flatpak 1.18.6 with the v8 spawn portal. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
 
-## Try the demo
+## Download a model
 
-1. Press **Ctrl+2** for Models, then **Ctrl+D** to simulate downloading the selected preset. Try interrupting and resuming a download. Wait for verification.
+Open Models with **Ctrl+2** and check the size before clicking **Download**. Cancel from any tab or enable **Lock offline** in Settings. Use **Resume** for an eligible partial file or **Restart** to request the whole file again. A transfer never resumes automatically. **Delete file** requires confirmation.
+
+The supervisor checks length and SHA-256 before publication. After restarting, **On disk** indicates presence only. The inference step must verify the file again before loading.
+
+## Try the offline demo
+
+1. Press **Ctrl+2** for Models, then **Ctrl+D** or **Try demo** to simulate a transfer without network or disk access to model files.
 2. Press **Ctrl+1** to focus the chat draft. Enter sends, Shift+Enter inserts a newline and Esc stops a reply. Use Tab and Space to reach and activate controls.
-3. Open Settings with **Ctrl+3**. Locking offline cancels the simulated transfer. The preview never contacts the example search endpoint.
+3. Open Settings with **Ctrl+3**. Locking offline cancels active transfers. The preview never contacts the example search endpoint.
 4. Leave a ready model unfocused for two minutes. Check that it stays unloaded when you return and your draft is intact.
 
-Run the installed preview offline with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm`. The preview makes no network requests. If isolation is unavailable, startup fails.
+Run the installed preview offline with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm`. This disables real downloads. If isolation is unavailable, startup fails.
 
 ## Planned behavior with real models
 
@@ -41,9 +47,9 @@ One model in memory at a time. Sizes are rounded disk downloads, not memory requ
 | `--device=dri` | Render the UI and accelerate inference |
 | `--share=network` | Explicit model downloads and individual approved searches |
 
-Flatpak grants network access for the app as a whole. The supervisor seals its socket access before launching the offline UI. Only a separate [test installation](docs/TESTING.md#installed-isolation-checks) contains dummy inference and transfer workers. No analytics, remote inference, background updates or listening server.
+Flatpak grants network access for the app as a whole. The supervisor seals its socket access before launching the offline UI. A fresh transfer sandbox gets one approved model and offset. It has no access to app files. No analytics, remote inference, background updates or listening server.
 
-Once downloads are implemented, the goal is to keep local chat available after you revoke network access in Flatpak and restart the app. [SearXNG setup and offline controls](docs/NETWORK.md) · [Security boundaries and reporting](SECURITY.md)
+The demo and installed file list remain available offline. [SearXNG setup and offline controls](docs/NETWORK.md) · [Security boundaries and reporting](SECURITY.md)
 
 ## Building the project
 

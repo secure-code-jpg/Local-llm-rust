@@ -1,7 +1,7 @@
 //! Disposable installation only. No model, free-form IPC or real endpoint.
 use super::*;
 use std::{
-    fs,
+    fs::{self, File},
     io::{self, Read, Write},
     net::{TcpStream, UdpSocket},
     os::unix::fs::MetadataExt,
@@ -196,7 +196,7 @@ impl Child {
             None => 0,
         };
         let exposure = model.as_ref().map(std::os::fd::AsFd::as_fd);
-        let pid = portal.spawn(role, read, write, exposure)?;
+        let pid = portal.spawn(role, read, write, io::stderr(), exposure)?;
         let mut ready = [0; 8];
         output
             .read_exact(&mut ready)
@@ -228,7 +228,7 @@ impl Child {
     }
 }
 
-pub fn run(portal: &Portal) -> Result<()> {
+pub fn run(portal: &Portal, _store: storage::Store) -> Result<()> {
     offline(Role::Sealed)?;
     let root = root()?;
     for name in [
@@ -270,6 +270,17 @@ pub fn run(portal: &Portal) -> Result<()> {
         cpu.finish(portal)?;
         transfer.finish(portal)?;
         eprintln!("Authorized loopback complete");
+        // Cancel a sandbox blocked before its first byte of authorized traffic.
+        let mut stalled = Child::start(portal, Role::Transfer)?;
+        portal.terminate(stalled.pid)?;
+        if portal.wait(stalled.pid)? == 0 {
+            return Err("transfer exited successfully after termination");
+        }
+        // Keep stdin open. EOF must come from termination of the helper itself.
+        if stalled.output.read(&mut [0]).map_err(|_| "exit pipe")? != 0 {
+            return Err("unexpected data after cancellation");
+        }
+        eprintln!("Cancelled transfer exited and closed its byte pipe");
     } else {
         cpu.finish(portal)?;
         if Child::start(portal, Role::Transfer).err() != Some("invalid role or missing grant") {
