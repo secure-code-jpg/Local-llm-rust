@@ -273,11 +273,14 @@ pub fn run(portal: &Portal, _store: storage::Store) -> Result<()> {
         // Cancel a sandbox blocked before its first byte of authorized traffic.
         let mut stalled = Child::start(portal, Role::Transfer)?;
         portal.terminate(stalled.pid)?;
-        if portal.wait(stalled.pid)? == 0
-            || stalled.output.read(&mut [0]).map_err(|_| "exit pipe")? != 0
-        {
-            return Err("transfer cancellation failed");
+        if portal.wait(stalled.pid)? == 0 {
+            return Err("transfer exited successfully after termination");
         }
+        // Keep stdin open. EOF must come from termination of the helper itself.
+        if stalled.output.read(&mut [0]).map_err(|_| "exit pipe")? != 0 {
+            return Err("unexpected data after cancellation");
+        }
+        eprintln!("Cancelled transfer exited and closed its byte pipe");
     } else {
         cpu.finish(portal)?;
         if Child::start(portal, Role::Transfer).err() != Some("invalid role or missing grant") {

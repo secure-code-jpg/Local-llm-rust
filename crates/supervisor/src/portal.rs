@@ -241,14 +241,16 @@ impl Portal {
         if !self.exits.borrow().contains_key(&pid) {
             return Err("untracked process");
         }
-        // The disposable transfer owns no files. Interrupt even a blocked DNS
-        // call. An exit may race this request, so only SpawnExited releases it.
+        // Spawn returns the launcher PID. Killing only the launcher leaves the
+        // sandboxed helper alive. Target the dedicated group created by the
+        // portal, just as WATCH_BUS does. Still require SpawnExited and pipe
+        // closure before releasing the transfer slot.
         let _ = self.connection.call_sync(
             Some(NAME),
             PATH,
             NAME,
             "SpawnSignal",
-            Some(&(pid, 9u32, false).to_variant()),
+            Some(&(pid, 9u32, true).to_variant()),
             None,
             DBusCallFlags::NONE,
             2000,
