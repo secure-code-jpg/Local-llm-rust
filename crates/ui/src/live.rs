@@ -3,7 +3,7 @@ use crate::demo::{Install, Session};
 use eframe::egui;
 use local_llm_core::{
     Command, Event, Id, Worker,
-    cpu::{Client, Finish, Notice, Reply, Request, send},
+    cpu::{Client, Finish, Notice, Placement, Reply, Request, send},
     wire,
 };
 use std::{
@@ -22,6 +22,8 @@ pub struct Cpu {
     closing: bool,
     complete: [bool; 32],
     pub demo_turns: usize,
+    pub vulkan: bool,
+    pub placement: Option<Placement>,
 }
 
 impl Cpu {
@@ -78,9 +80,14 @@ impl Cpu {
             Command::Stop { .. } => self.stopping = true,
             Command::Shutdown(_) => self.closing = true,
         }
+        let vulkan = self.vulkan && matches!(command, Command::Load { .. });
         if self
             .tx
-            .try_send(Client::Cpu(Request { command, history }))
+            .try_send(Client::Cpu(Request {
+                command,
+                history,
+                vulkan,
+            }))
             .is_err()
         {
             // Losing the control channel must also end the portal session.
@@ -106,6 +113,8 @@ impl Session {
         }
         self.cpu = Some(Cpu {
             demo_turns: self.turns.len(),
+            vulkan: false,
+            placement: None,
             tx: tx.clone(),
             generation: None,
             loading: None,
@@ -129,7 +138,8 @@ impl Session {
         let event = match msg {
             Notice::Worker(g, report) if cpu.generation == Some(g) && !cpu.closing => {
                 let worker = match report {
-                    Reply::Ready => {
+                    Reply::Ready(placement) => {
+                        cpu.placement = Some(placement);
                         self.loaded = cpu.loading.take();
                         Worker::Ready
                     }
@@ -174,9 +184,14 @@ impl Session {
                 cpu.turn = None;
                 cpu.closing = false;
                 cpu.stopping = false;
+                let lost_gpu = cpu.placement.take().is_some_and(|p| p.gpu_layers > 0);
                 if failed {
-                    self.note =
-                        "CPU worker failed. Check the model and available memory, then retry.";
+                    self.note = if lost_gpu {
+                        cpu.vulkan = false;
+                        "Vulkan stopped. Retry on CPU when ready."
+                    } else {
+                        "Worker failed. Check memory and model files or try a smaller preset in Models."
+                    };
                     if let Some((_, a)) = self.turns.last_mut()
                         && a.is_empty()
                     {
@@ -259,12 +274,33 @@ fn failed_load_allows_retry_without_replaying_the_failed_turn() {
     assert!(!session.busy() && session.loaded.is_none());
     assert!(!session.note.is_empty());
 
+    session.cpu.as_mut().unwrap().vulkan = true;
     let retry = load(&mut session, "retry");
     assert_ne!(first, retry);
-    session.notice(Notice::Worker(retry, Reply::Ready), now);
+    session.notice(
+        Notice::Worker(
+            retry,
+            Reply::Ready(Placement {
+                gpu_layers: 12,
+                layers: 25,
+                context: 2048,
+            }),
+        ),
+        now,
+    );
     let req = receive();
-    assert!(matches!(req.command, Command::Run { prompt, .. } if prompt == "retry"));
+    assert!(matches!(&req.command, Command::Run { prompt, .. } if prompt == "retry"));
     assert!(req.history.is_empty());
+    let Command::Run { turn, .. } = req.command else {
+        unreachable!()
+    };
+    session.notice(
+        Notice::Worker(retry, Reply::Text(turn, "partial".into())),
+        now,
+    );
     session.notice(Notice::Exited(retry, true), now);
     assert!(!session.busy() && session.loaded.is_none());
+    assert_eq!(session.turns[1].1, "partial");
+    assert!(!session.cpu.as_ref().unwrap().vulkan);
+    assert!(rx.try_recv().is_err());
 }

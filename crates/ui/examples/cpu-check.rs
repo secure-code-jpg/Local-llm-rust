@@ -20,6 +20,7 @@ fn main() -> io::Result<()> {
             &mut io::stdout().lock(),
             &Client::Cpu(Request {
                 command,
+                vulkan: false,
                 history: Vec::new(),
             }),
             &mut scratch,
@@ -41,7 +42,9 @@ fn main() -> io::Result<()> {
         unreachable!()
     };
     write(load)?;
-    assert!(matches!(read()?,Notice::Worker(g,Reply::Ready) if g==generation));
+    assert!(
+        matches!(read()?,Notice::Worker(g,Reply::Ready(p)) if g==generation && p.gpu_layers==0 && p.context==2048)
+    );
     let _ = state.apply(now, Event::Worker(generation, Worker::Ready));
     eprintln!("Verified Fast loaded in the offline worker");
     for cancel in [true, false] {

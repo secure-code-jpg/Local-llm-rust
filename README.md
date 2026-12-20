@@ -2,7 +2,7 @@
 
 A small, local chat client for Linux, planned with Codex. The design uses Rust and egui on Wayland, with llama.cpp for inference and Vulkan for GPU acceleration. Flatpak is the only distribution target.
 
-**Step 07 · Local CPU chat.** Choose **Download** in Models to save a pinned GGUF from Hugging Face. Select an installed model in Chat and send a message to load it in an isolated offline worker. Esc stops generation. Chat stays in memory. No weights are bundled, nothing downloads on launch and web search is disabled. Use Flatpak 1.18.6 with the v8 spawn portal. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
+**Step 08 · Local chat with optional Intel Vulkan.** Choose **Download** in Models to save a pinned GGUF from Hugging Face. Select an installed model in Chat and send a message to load it in an isolated offline worker. Esc stops generation. Chat stays in memory. No weights are bundled, nothing downloads on launch and web search is disabled. Use Flatpak 1.18.6 with the v8 spawn portal. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
 
 ## Download a model
 
@@ -18,6 +18,12 @@ The supervisor checks length and SHA-256 before publication. After restarting, *
 4. Leave a ready model unfocused for two minutes. Check that it stays unloaded when you return and your draft is intact.
 
 Run the installed preview offline with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm`. This disables real downloads. If isolation is unavailable, startup fails.
+
+## Intel integrated graphics
+
+CPU is the default. With a model installed and unloaded, open **Settings** with **Ctrl+3** and select **Try Intel integrated graphics (Vulkan)**. Load the model in Chat. The status shows the active backend, GPU layers including the output layer, and context size in tokens. **CPU fallback** means the GPU load could not complete. Unload before changing this session setting.
+
+The worker reserves about 4 GiB for the system. If neither backend fits, choose a smaller preset in Models. A failed reply stays visible and is never sent again automatically. [Step 10 hardware validation](docs/TESTING.md#intel-hardware-checks) is pending.
 
 ## CPU reference
 

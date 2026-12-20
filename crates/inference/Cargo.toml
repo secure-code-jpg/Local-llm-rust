@@ -11,7 +11,12 @@ workspace = true
 
 [[bin]]
 name = "local-llm-cpu"
-path = "src/main.rs"
+path = "src/cpu.rs"
+test = false
+
+[[bin]]
+name = "local-llm-vulkan"
+path = "src/vulkan.rs"
 test = false
 
 [dependencies]

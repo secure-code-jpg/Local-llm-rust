@@ -13,11 +13,12 @@ Start with [agent instructions](AGENTS.md). Track results in [progress](PROGRESS
 | 05 | Reviewed catalog and local storage | High | 01 | M1–M3 |
 | 06 | Explicit downloads | Extra high | 02–05 | N1–N4 |
 | 07 | Local CPU inference | High | 02–05 | I1–I3 |
-| 08 | Vulkan and automatic memory fitting | Extra high | 07 | G1–G3 |
+| 08 | Vulkan and automatic memory fitting | Extra high | 07 | B1, synthetic memory and fallback checks |
 | 09 | Real unload, switching and recovery | High | 04, 07, 08 | L1–L5, P1 |
-| 10 | Lucy with one-shot SearXNG | Extra high | 06, 09 | W1–W4 |
-| 11 | Adversarial and performance review | Extra high | 01–10 | S1–S4, P1–P3 |
-| 12 | Reproducible Flatpak and handoff | High | 11 | B1–B3, R1 |
+| 10 | Validate Intel hardware on Wayland | High | 08, 09 | G1–G3, P1–P3 |
+| 11 | Lucy with one-shot SearXNG | Extra high | 06, 09 | W1–W4 |
+| 12 | Adversarial and performance review | Extra high | 01–11 | S1–S4, P1–P3 |
+| 13 | Reproducible Flatpak and handoff | High | 12 | B1–B3, R1 |
 
 **Medium** covers bounded UI and build changes. **High** covers cross-component ownership, correctness and recovery. **Extra high** calls for explicit threat or failure analysis, negative tests and a second review pass. These are recommendations for the implementing LLM, not runtime settings for the four chat models.
 
@@ -66,8 +67,7 @@ Start with [agent instructions](AGENTS.md). Track results in [progress](PROGRESS
 ## 08 · Accelerate locally
 
 - Enable Vulkan in the worker alone. Probe the Intel device and reported memory there. Apply the [memory policy](docs/MODELS.md#gpu-and-memory). Keep CPU available when Vulkan is missing or slower. No additional vendor backends.
-- Compare identical workloads on CPU and Vulkan. Exercise insufficient memory, unsupported operations, device loss and fallback with bounded retries. Verify actual device and layer assignment rather than relying on the build flag.
-- **Exit** when real hardware runs a verified model with GPU work observed, the UI stays responsive and a constrained run recovers without overlapping models or unbounded retries.
+- **Exit** when the installed build checks pass, synthetic tests cover memory limits and bounded retries, and worker loss preserves the conversation without replay. Verify physical GPU behavior in Step 10.
 
 ## 09 · Reclaim memory
 
@@ -75,19 +75,25 @@ Start with [agent instructions](AGENTS.md). Track results in [progress](PROGRESS
 - Exercise all presets, including Large. Preserve active replies while minimized and unload after two idle minutes. Reload only for explicit work and rebuild context from the bounded transcript.
 - **Exit** when repeated cycles meet the [memory and idle tests](docs/TESTING.md#performance-and-release), with no orphaned process, stale result, hidden generation or lost conversation.
 
-## 10 · Add search without giving the model network access
+## 10 · Validate Intel hardware on Wayland
+
+- Run the [Intel hardware checks](docs/TESTING.md#intel-hardware-checks) on the owner’s machine with the installed Flatpak, networking revoked and a verified Fast model. Compare identical CPU and Vulkan workloads. Confirm actual GPU activity, layer placement and responsive Stop.
+- Exercise memory pressure, unsupported operations, device loss and fallback. Measure peak shared memory, idle use and recovery after unloading. Keep CPU as the default until the measurements favor Vulkan.
+- **Exit** when G1–G3 and P1–P3 have sanitized results, GPU work is observed and a constrained run recovers without overlapping workers, unbounded retries or lost chat.
+
+## 11 · Add search without giving the model network access
 
 - Implement [SearXNG setup](docs/NETWORK.md#searxng-setup), endpoint validation, local query drafting, explicit approval and a single POST. Support cancellation, invalid JSON, 403, 429, timeout, empty results and missing network access.
 - Return bounded excerpts to Lucy with source IDs. Build the source list from the response in trusted code. No page follow-up, arbitrary tools, retry loop, provider fallback or background probing.
 - **Exit** when a capture from a controlled endpoint contains only the approved query and fixed parameters, and hostile results cannot trigger a second request.
 
-## 11 · Review the whole system
+## 12 · Review the whole system
 
 - Rerun the security suite on a release-equivalent Flatpak. Use seeded malformed inputs, unexpected child exits, unavailable portal, permission revocation, network loss, long sessions and repeated switches. Compare steady-state CPU, GPU, memory, throughput and cold start with the isolated reference.
 - Inspect dependencies, logging, error messages, generated artifacts and permission deltas. Resolve failures and add regression cases. Keep private diagnostics local.
 - **Exit** when [the security contract](SECURITY.md) has evidence for every claim and regressions are fixed or clearly identified as blocking.
 
-## 12 · Package and document
+## 13 · Package and document
 
 - Automate only deterministic checks and the network-free build in CI. Use least-privilege read access, immutable action pins and verified build inputs. No credentials for untrusted code, no live API traffic, no weights in build artifacts.
 - Check installation, offline startup, upgrade, deletion, uninstall and crash recovery. Include source and license notices, checksums and reproducible build instructions. Document the real minimum portal/runtime and limitations.

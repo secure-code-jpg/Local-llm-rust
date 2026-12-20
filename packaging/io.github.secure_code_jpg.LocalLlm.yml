@@ -23,6 +23,13 @@ modules:
       - sh native.sh
       - cargo build --frozen --release --workspace --exclude bindings
       - install -Dm755 target/release/local-llm-cpu /app/bin/local-llm-cpu
+      - install -Dm755 target/release/local-llm-vulkan /app/bin/local-llm-vulkan
+      - install -Dm644 native/shaderc/LICENSE /app/share/licenses/local-llm/shaderc
+      - install -Dm644 native/shaderc/third_party/glslang/LICENSE.txt /app/share/licenses/local-llm/glslang
+      - install -Dm644 native/shaderc/third_party/spirv-tools/LICENSE /app/share/licenses/local-llm/spirv-tools
+      - install -Dm644 native/shaderc/third_party/spirv-headers/LICENSE /app/share/licenses/local-llm/spirv-headers
+      - cp -r native/shaderc/third_party/glslang/LICENSES /app/share/licenses/local-llm/glslang-licenses
+      - cp -r native/shaderc/third_party/spirv-headers/LICENSES /app/share/licenses/local-llm/spirv-licenses
       - install -Dm644 native/llama/LICENSE /app/share/licenses/local-llm/llama.cpp-MIT
       - install -Dm755 target/release/supervisor /app/bin/local-llm
       - install -Dm755 target/release/local-llm /app/bin/local-llm-ui
@@ -40,6 +47,9 @@ modules:
       - type: dir
         path: ../native/llama
         dest: native/llama
+      - type: dir
+        path: ../native/shaderc
+        dest: native/shaderc
       - type: dir
         path: ../catalog
         dest: catalog

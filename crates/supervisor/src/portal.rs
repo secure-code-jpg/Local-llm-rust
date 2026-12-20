@@ -137,6 +137,7 @@ impl Portal {
         let command = match role {
             Role::Ui => "/app/bin/local-llm-ui",
             Role::Cpu => "/app/bin/local-llm-cpu",
+            Role::Gpu => "/app/bin/local-llm-vulkan",
             Role::Transfer => "/app/bin/local-llm-transfer",
             _ => return Err("worker disabled"),
         };
@@ -226,7 +227,7 @@ impl Portal {
     }
 
     #[cfg(not(feature = "proof"))]
-    pub fn reap_cpu(&self, pid: u32) -> Result<()> {
+    pub fn reap_inference(&self, pid: u32) -> Result<()> {
         use std::time::{Duration, Instant};
         let start = Instant::now();
         // Wake only while draining an explicitly closed worker. Never signal a

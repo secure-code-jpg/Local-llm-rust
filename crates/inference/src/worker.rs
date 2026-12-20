@@ -1,9 +1,8 @@
-#![forbid(unsafe_code)]
 use engine_sys::{Engine, Token};
 use inference::{Visible, prompt};
 use local_llm_core::{
     Command, Id,
-    cpu::{ANSWER, Finish, Reply, ToWorker, send},
+    cpu::{ANSWER, Attempt, Finish, Placement, Reply, ToWorker, send},
     wire,
 };
 use sandbox::{Result, Role};
@@ -84,17 +83,17 @@ impl Decoder<'_> {
     }
 }
 
-fn main() -> ExitCode {
-    if run().is_ok() {
+pub fn start(role: Role) -> ExitCode {
+    if run(role).is_ok() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     }
 }
 
-fn run() -> Result<()> {
-    sandbox::enter(Role::Cpu)?;
-    sandbox::context(Role::Cpu)?;
+fn run(role: Role) -> Result<()> {
+    sandbox::enter(role)?;
+    sandbox::context(role)?;
     #[cfg(target_arch = "x86_64")]
     if !(is_x86_feature_detected!("avx2")
         && is_x86_feature_detected!("f16c")
@@ -105,13 +104,17 @@ fn run() -> Result<()> {
     }
     let mut input = vec![0; wire::PROMPT];
     let binding: Binding = wire::read(io::stdin().lock(), &mut input).map_err(|_| "binding")?;
+    let attempt: Attempt = wire::read(io::stdin().lock(), &mut input).map_err(|_| "attempt")?;
+    if (role == Role::Cpu) != (attempt == Attempt::Cpu) {
+        return Err("wrong worker role");
+    }
     let file = binding.open().map_err(|_| "unverified mount")?;
     let generation = binding.generation;
     let model = artifact(binding.model);
     let stop = Arc::new(AtomicBool::new(false));
     let cancel = stop.clone();
     let (tx, rx) = mpsc::sync_channel(1);
-    // Read Stop while the owner is inside a native CPU graph. The supervisor
+    // Read Stop while the owner is inside a native graph. The supervisor
     // permits a single turn and only sends a new Run after Done.
     std::thread::spawn(move || {
         let mut active = None;
@@ -144,16 +147,29 @@ fn run() -> Result<()> {
         .context_tokens
         .checked_sub(model.max_new_tokens)
         .ok_or("budget")?;
+    let mut out = Output {
+        buf: vec![0; wire::CONTROL + 4],
+    };
+    let engine = Engine::load(
+        &file,
+        model.context_tokens,
+        &stop,
+        attempt.limit(),
+        |count| out.write(Reply::Planned(count)),
+    )?;
+    let (gpu_layers, layers) = engine.placement();
     let mut decoder = Decoder {
-        engine: Engine::load(&file, model.context_tokens, &stop)?,
+        engine,
         model,
         stop: &stop,
         tokens: vec![Token::default(); budget as usize],
-        out: Output {
-            buf: vec![0; wire::CONTROL + 4],
-        },
+        out,
     };
-    decoder.out.write(Reply::Ready)?;
+    decoder.out.write(Reply::Ready(Placement {
+        gpu_layers,
+        layers,
+        context: model.context_tokens,
+    }))?;
     for (turn, question, history) in rx {
         let outcome = decoder.run(turn, &question, &history);
         let reason = if stop.load(Ordering::Relaxed) {

@@ -3,7 +3,7 @@
 use super::{Session, Signal};
 use local_llm_core::{
     Command, Id, Model,
-    cpu::{ANSWER, Notice, Reply, ToWorker, send},
+    cpu::{ANSWER, Attempt, Notice, Reply, ToWorker, send},
     downloads::Request,
     wire,
 };
@@ -36,6 +36,7 @@ pub(super) fn writer<T: wire::Message + Send + 'static>(
 }
 
 enum End {
+    LoadFailed(Option<u32>),
     Closed,
     Failed,
     Invalid,
@@ -43,9 +44,36 @@ enum End {
 }
 
 impl Session<'_> {
-    pub(super) fn infer(&mut self, models: &mut Models, id: Id, model: Model) -> Result<()> {
+    pub(super) fn infer(
+        &mut self,
+        models: &mut Models,
+        id: Id,
+        model: Model,
+        vulkan: bool,
+    ) -> Result<()> {
         let result = match models.verify(model, || self.cancel_load.load(Ordering::Acquire)) {
-            Ok(mut lease) => self.session(id, &mut lease)?,
+            Ok(mut lease) => {
+                let mut attempt = if vulkan {
+                    Attempt::Vulkan
+                } else {
+                    Attempt::Cpu
+                };
+                loop {
+                    if self.cancel_load.load(Ordering::Acquire) {
+                        break End::Closed;
+                    }
+                    // session returns only after a matching portal exit. A lost
+                    // portal propagates out and cannot authorize a replacement.
+                    let end = self.session(id, &mut lease, attempt)?;
+                    let End::LoadFailed(planned) = end else {
+                        break end;
+                    };
+                    let Some(next) = attempt.fallback(planned) else {
+                        break End::Failed;
+                    };
+                    attempt = next;
+                }
+            }
             Err(_) => End::Failed,
         };
         if matches!(result, End::Invalid) {
@@ -62,35 +90,46 @@ impl Session<'_> {
             .map_err(|_| "UI stalled")
     }
 
-    fn session(&mut self, id: Id, lease: &mut Handoff<'_>) -> Result<End> {
+    fn session(&mut self, id: Id, lease: &mut Handoff<'_>, attempt: Attempt) -> Result<End> {
         let (input, mut sink) = io::pipe().map_err(|_| "input pipe")?;
         let (mut source, output) = io::pipe().map_err(|_| "output pipe")?;
         let Ok(fd) = lease.exposure() else {
             return Ok(End::Failed);
         };
+        let role = if attempt == Attempt::Cpu {
+            Role::Cpu
+        } else {
+            Role::Gpu
+        };
         let pid = self
             .portal
-            .spawn(Role::Cpu, input, output, io::stderr(), Some(fd))?;
+            .spawn(role, input, output, io::stderr(), Some(fd))?;
         let tx = self.sender.clone();
         thread::spawn(move || {
             let mut buf = vec![0; wire::CONTROL];
             while let Ok(reply) = wire::read::<Reply>(&mut source, &mut buf) {
-                if tx.send(Signal::Output(id, reply)).is_err() {
+                if tx.send(Signal::Output(id, attempt, reply)).is_err() {
                     return;
                 }
             }
-            let _ = tx.send(Signal::Lost(id));
+            let _ = tx.send(Signal::Lost(id, attempt));
         });
-        let result = if let Ok(binding) = lease.binding(id)
-            && send(&mut sink, &binding, &mut [0; 1024]).is_ok()
-        {
-            self.drive(id, lease, writer(sink, 2))
-                .unwrap_or(End::Failed)
+        let result = if let Ok(binding) = lease.binding(id) {
+            if send(&mut sink, &binding, &mut [0; 1024]).is_ok()
+                && send(&mut sink, &attempt, &mut [0; 1024]).is_ok()
+            {
+                let context = storage::artifact(binding.model).context_tokens;
+                self.drive(id, lease, writer(sink, 2), attempt, context)
+                    .unwrap_or(End::Failed)
+            } else {
+                drop(sink);
+                End::LoadFailed(None)
+            }
         } else {
             drop(sink);
             End::Failed
         };
-        self.portal.reap_cpu(pid)?;
+        self.portal.reap_inference(pid)?;
         Ok(result)
     }
 
@@ -99,8 +138,11 @@ impl Session<'_> {
         id: Id,
         lease: &mut Handoff<'_>,
         worker: SyncSender<ToWorker>,
+        attempt: Attempt,
+        context: u32,
     ) -> Result<End> {
         let mut ready = false;
+        let mut planned = None;
         let mut active = None;
         let mut last_turn = id;
         let mut trimmed = false;
@@ -108,19 +150,28 @@ impl Session<'_> {
         let mut deadline = Some(Instant::now() + Duration::from_secs(180));
         let mut stopping = false;
         loop {
+            let lost = || {
+                if ready {
+                    End::Failed
+                } else {
+                    End::LoadFailed(planned)
+                }
+            };
             let event = if let Some(at) = deadline {
-                let left = at
-                    .checked_duration_since(Instant::now())
-                    .ok_or("worker timeout")?;
-                self.events
-                    .recv_timeout(left)
-                    .map_err(|_| "worker timeout")?
+                let Some(left) = at.checked_duration_since(Instant::now()) else {
+                    return Ok(lost());
+                };
+                match self.events.recv_timeout(left) {
+                    Ok(event) => event,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return Err("disconnected"),
+                    Err(mpsc::RecvTimeoutError::Timeout) => return Ok(lost()),
+                }
             } else {
                 self.events.recv().map_err(|_| "disconnected")?
             };
             match event {
                 Signal::Closed => return Ok(End::Quit),
-                Signal::Lost(g) if g == id => return Ok(End::Failed),
+                Signal::Lost(g, a) if (g, a) == (id, attempt) => return Ok(lost()),
                 Signal::Ui(Request::Lock(locked)) => self.lock(locked),
                 Signal::Invalid => return Ok(End::Invalid),
                 Signal::Cpu(request) => {
@@ -148,9 +199,20 @@ impl Session<'_> {
                         .try_send(ToWorker(request))
                         .map_err(|_| "worker unavailable")?;
                 }
-                Signal::Output(g, report) if g == id => {
+                Signal::Output(g, a, report) if (g, a) == (id, attempt) => {
                     match &report {
-                        Reply::Ready if !ready => {
+                        Reply::Planned(n)
+                            if !ready
+                                && planned.is_none()
+                                && *n <= attempt.limit()
+                                && (*n == 0) == (attempt == Attempt::Cpu) =>
+                        {
+                            planned = Some(*n);
+                            continue;
+                        }
+                        Reply::Ready(p)
+                            if !ready && planned == Some(p.gpu_layers) && context == p.context =>
+                        {
                             lease.exposure().map_err(|_| "model changed")?;
                             ready = true;
                             deadline = None;
