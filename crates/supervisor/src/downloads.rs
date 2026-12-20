@@ -7,7 +7,7 @@ use crate::Portal;
 use gio::glib;
 use local_llm_core::{
     Action, Command, Event, Id, Model, NetworkCommand, Review, State, Transfer,
-    cpu::{Client, Notice, Reply, Request as CpuRequest},
+    cpu::{Attempt, Client, Notice, Reply, Request as CpuRequest},
     downloads::{
         Download, FRAME, Headers, Local, MODELS, Problem, Progress, Request, Status, send,
     },
@@ -31,8 +31,8 @@ const EXIT: Duration = Duration::from_secs(3);
 enum Signal {
     Ui(Request),
     Cpu(CpuRequest),
-    Output(Id, Reply),
-    Lost(Id),
+    Output(Id, Attempt, Reply),
+    Lost(Id, Attempt),
     Closed,
     Invalid,
     Prepared,
@@ -105,15 +105,16 @@ impl Session<'_> {
                 Signal::Closed => break,
                 Signal::Cpu(CpuRequest {
                     command: Command::Load { generation, model },
+                    vulkan,
                     ..
                 }) if last.is_none_or(|prior| generation > prior) => {
                     last = Some(generation);
-                    self.infer(store.parts().0, generation, model)?;
+                    self.infer(store.parts().0, generation, model, vulkan)?;
                     continue;
                 }
                 // Only stale data or cancellation may trail a confirmed exit.
                 Signal::Output(..)
-                | Signal::Lost(_)
+                | Signal::Lost(..)
                 | Signal::Cpu(CpuRequest {
                     command: Command::Stop { .. } | Command::Shutdown(_),
                     ..

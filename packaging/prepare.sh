@@ -17,6 +17,8 @@ curl --fail --location --proto '=https' --retry 3 -o "$tmp/llama.tar.gz" \
     https://codeload.github.com/ggml-org/llama.cpp/tar.gz/7b923e60af99239b876f33c192b736623ab573cf
 echo "f9de435f3b356d0be32198a3db551c100dcf2f6a4c85afb9c0f69a986a422fc0  $tmp/llama.tar.gz" | sha256sum --check
 tar -xf "$tmp/llama.tar.gz" --strip-components=1 -C "$tmp/llama"
+python3 packaging/shaderc.py "$tmp"
 mkdir native
+mv "$tmp/shaderc" native/shaderc
 mv "$tmp/llama" native/llama
 cargo --config packaging/config.toml run --frozen -p bindings

@@ -130,12 +130,19 @@ def main():
     ):
         if not asset.is_file() or not asset.stat().st_size:
             raise RuntimeError(f"Missing installed asset {asset.name}")
-    if {file.name for file in (share.parent / "bin").iterdir()} != {"local-llm", "local-llm-ui", "local-llm-cpu", "local-llm-transfer"}:
+    binaries = share.parent / "bin"
+    workers = {"local-llm-cpu", "local-llm-vulkan"}
+    if {file.name for file in binaries.iterdir()} != workers | {"local-llm", "local-llm-ui", "local-llm-transfer"}:
         raise RuntimeError("Unexpected release executables")
-    direct = subprocess.run([*RUN, "--command=local-llm-cpu", APP], stdin=subprocess.DEVNULL,
-                            capture_output=True, timeout=12)
-    if direct.returncode != 1:
-        raise RuntimeError("CPU worker must refuse direct launch")
+    for binary in binaries.iterdir():
+        deps = subprocess.check_output(["readelf", "-d", binary], timeout=10)
+        if (b"libvulkan.so" in deps) != (binary.name == "local-llm-vulkan"):
+            raise RuntimeError("Unexpected Vulkan linkage")
+    for worker in workers:
+        direct = subprocess.run([*RUN, f"--command={worker}", APP], stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=12)
+        if direct.returncode != 1 or direct.stdout:
+            raise RuntimeError(f"{worker} must refuse direct launch")
     check_no_display()
     check_direct_launch()
     check_window(RUN)

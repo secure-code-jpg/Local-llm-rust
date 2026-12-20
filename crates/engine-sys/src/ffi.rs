@@ -1,5 +1,6 @@
+use crate::memory::{Budget, largest};
 use std::{
-    ffi::{CString, c_char, c_void},
+    ffi::{CStr, CString, c_char, c_void},
     fs::File,
     os::fd::AsRawFd,
     ptr::null_mut,
@@ -46,63 +47,180 @@ pub struct Engine<'a> {
     position: i32,
     limit: i32,
     ready: bool,
+    batch_size: usize,
+    usage: local_usage,
+}
+
+fn intel_gpu() -> Result<ggml_backend_dev_t> {
+    // SAFETY: Called after backend initialization. Registry entries, devices and
+    // their NUL-terminated descriptions live until process exit.
+    unsafe {
+        let reg = ggml_backend_reg_by_name(c"Vulkan".as_ptr());
+        if !reg.is_null() {
+            for i in 0..ggml_backend_reg_dev_count(reg).min(16) {
+                let dev = ggml_backend_reg_dev_get(reg, i);
+                if dev.is_null() || ggml_backend_dev_type(dev) != GGML_BACKEND_DEVICE_TYPE_IGPU {
+                    continue;
+                }
+                let description = ggml_backend_dev_description(dev);
+                if !description.is_null()
+                    && CStr::from_ptr(description).to_bytes().starts_with(b"Intel")
+                {
+                    return Ok(dev);
+                }
+            }
+        }
+    }
+    Err("Intel integrated Vulkan device unavailable")
 }
 
 impl<'a> Engine<'a> {
-    pub fn load(file: &File, context: u32, stop: &'a AtomicBool) -> Result<Self> {
-        if !(512..=8192).contains(&context) {
-            return Err("invalid context");
+    /// A zero layer limit selects the independent CPU registry. Report the
+    /// chosen limit before real allocations, even if a driver then aborts.
+    pub fn load(
+        file: &File,
+        context: u32,
+        stop: &'a AtomicBool,
+        limit: u32,
+        planned: impl FnOnce(u32) -> Result<()>,
+    ) -> Result<Self> {
+        if !(512..=8192).contains(&context) || limit > 257 {
+            return Err("invalid load settings");
         }
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8)) as i32;
         let path = CString::new(format!("/proc/self/fd/{}", file.as_raw_fd())).map_err(|_| "fd")?;
         static INIT: Once = Once::new();
         INIT.call_once(|| {
-            // SAFETY: Initialize the process-wide CPU backend exactly once.
-            // The callback ignores all arguments and lives for the process.
+            // SAFETY: Initialize once. The callback ignores all arguments and
+            // lives for the process. No native handles cross a worker boundary.
             unsafe {
                 llama_log_set(Some(silent), null_mut());
                 llama_backend_init();
             }
         });
-        let mut engine = Self {
-            model: null_mut(),
-            ctx: null_mut(),
-            batch: null_mut(),
-            sampler: null_mut(),
-            vocab: std::ptr::null(),
-            stop,
-            position: 0,
-            limit: context as i32,
-            ready: false,
+        let gpu = if limit == 0 { null_mut() } else { intel_gpu()? };
+        let mut devices = [gpu, null_mut()];
+        let batch_size = if (1..257).contains(&limit) { 128 } else { 256 };
+        let budget = || {
+            let device = if gpu.is_null() {
+                None
+            } else {
+                let (mut free, mut total) = (0, 0);
+                // SAFETY: Live registry device and distinct writable counters.
+                unsafe { ggml_backend_dev_memory(gpu, &mut free, &mut total) };
+                Some((free as u64, total as u64))
+            };
+            Budget::read(device).ok_or("memory counters unavailable")
         };
-        // SAFETY: The verified fd and NUL-terminated path live through the
-        // synchronous open. llama owns its mapping. Each acquired handle is
-        // checked before use and released by Drop, including early returns.
+        let initial = budget()?;
+        // SAFETY: Both constructors return initialized, caller-owned parameters.
+        let (mut params, mut config) =
+            unsafe { (llama_model_default_params(), llama_context_default_params()) };
+        params.devices = devices.as_mut_ptr();
+        config.n_ctx = context;
+        config.n_batch = batch_size;
+        config.n_ubatch = batch_size;
+        config.n_threads = threads;
+        config.n_threads_batch = threads;
+        config.type_k = GGML_TYPE_F16;
+        config.type_v = GGML_TYPE_F16;
+        config.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
+        config.offload_kqv = !gpu.is_null();
+        config.op_offload = !gpu.is_null();
+        config.abort_callback = Some(abort);
+        config.abort_callback_data = std::ptr::from_ref(stop).cast_mut().cast();
+
+        let open = |layers: i32, estimate: bool| -> Result<Self> {
+            if stop.load(Ordering::Relaxed) {
+                return Err("stopped");
+            }
+            let mut params = params;
+            params.n_gpu_layers = layers;
+            params.no_alloc = estimate;
+            params.load_mode = if estimate {
+                LLAMA_LOAD_MODE_NONE
+            } else {
+                LLAMA_LOAD_MODE_MMAP
+            };
+            let mut engine = Self {
+                model: null_mut(),
+                ctx: null_mut(),
+                batch: null_mut(),
+                sampler: null_mut(),
+                vocab: std::ptr::null(),
+                stop,
+                position: 0,
+                limit: context as i32,
+                ready: false,
+                batch_size: batch_size as usize,
+                usage: local_usage {
+                    shared: 0,
+                    device: 0,
+                    layers: 0,
+                    gpu_layers: 0,
+                },
+            };
+            // SAFETY: The verified fd, path and null-terminated device list live
+            // through the synchronous open. The model owns any resulting mapping.
+            // Context and stop flag outlive all callbacks. Drop releases partial
+            // objects. local_measure only borrows them and copies counters.
+            unsafe {
+                engine.model = llama_model_load_from_file(path.as_ptr(), params);
+                if engine.model.is_null() {
+                    return Err("model load");
+                }
+                engine.ctx = llama_init_from_model(engine.model, config);
+                if engine.ctx.is_null()
+                    || llama_n_ctx(engine.ctx) != context
+                    || !local_measure(engine.model, engine.ctx, gpu, &mut engine.usage)
+                {
+                    return Err("context or placement");
+                }
+            }
+            Ok(engine)
+        };
+        let full = open(if gpu.is_null() { 0 } else { -1 }, true)?;
+        // SAFETY: The metadata model is still owned by full.
+        let skip = unsafe { llama_model_n_layer_nextn(full.model) };
+        if !(0..=256).contains(&skip) {
+            return Err("invalid layer count");
+        }
+        let estimate = full.usage;
+        drop(full);
+        let native_count = |n: u32| if n > 1 { n as i32 + skip } else { n as i32 };
+        let mut selected = estimate;
+        if estimate.gpu_layers > limit || !initial.fits(estimate.shared, estimate.device) {
+            let high = limit.min(estimate.gpu_layers.saturating_sub(1));
+            largest(high, |n| {
+                let Ok(probe) = open(native_count(n), true) else {
+                    return false;
+                };
+                let usage = probe.usage;
+                if usage.gpu_layers != n || !initial.fits(usage.shared, usage.device) {
+                    return false;
+                }
+                selected = usage;
+                true
+            })
+            .ok_or("insufficient memory")?;
+        }
+        let count = selected.gpu_layers;
+        planned(count)?;
+        let current = budget()?;
+        if !current.fits(selected.shared, selected.device) {
+            return Err("memory availability changed");
+        }
+        let mut engine = open(native_count(count), false)?;
+        let usage = engine.usage;
+        if usage.gpu_layers != count || !current.fits(usage.shared, usage.device) {
+            return Err("allocation exceeded budget");
+        }
+        // SAFETY: Both model and context are initialized and uniquely owned.
+        // Dependent handles are checked and freed before their owners.
         unsafe {
-            let mut params = llama_model_default_params();
-            params.n_gpu_layers = 0;
-            params.load_mode = LLAMA_LOAD_MODE_MMAP;
-            engine.model = llama_model_load_from_file(path.as_ptr(), params);
-            if engine.model.is_null() {
-                return Err("model load");
-            }
             engine.vocab = llama_model_get_vocab(engine.model);
-            if engine.vocab.is_null() {
-                return Err("missing vocabulary");
-            }
-            let mut config = llama_context_default_params();
-            config.n_ctx = context;
-            config.n_batch = 256;
-            config.n_ubatch = 256;
-            config.n_threads = threads;
-            config.n_threads_batch = threads;
-            config.offload_kqv = false;
-            config.op_offload = false;
-            config.abort_callback = Some(abort);
-            config.abort_callback_data = std::ptr::from_ref(stop).cast_mut().cast();
-            engine.ctx = llama_init_from_model(engine.model, config);
-            if engine.ctx.is_null() || llama_get_memory(engine.ctx).is_null() {
-                return Err("context");
+            if engine.vocab.is_null() || llama_get_memory(engine.ctx).is_null() {
+                return Err("missing vocabulary or memory");
             }
             engine.batch = llama_batch_ext_init(engine.ctx);
             engine.sampler = llama_sampler_init_greedy();
@@ -110,13 +228,23 @@ impl<'a> Engine<'a> {
                 return Err("sampler or batch");
             }
         }
+        if !gpu.is_null() {
+            // Compile and run a minimal graph before accepting a real prompt.
+            engine.decode(&[Token(0)])?;
+            engine.reset();
+        }
         Ok(engine)
     }
 
+    pub fn placement(&self) -> (u32, u32) {
+        (self.usage.gpu_layers, self.usage.layers)
+    }
+
     pub fn reset(&mut self) {
-        // SAFETY: Exclusive owner of initialized CPU objects. No native work is
-        // outstanding. Clear positions and recurrent state before each prompt.
+        // SAFETY: Exclusive owner of initialized objects. Drain native work
+        // before clearing state. Clear positions and recurrent state before each prompt.
         unsafe {
+            llama_synchronize(self.ctx);
             llama_memory_clear(llama_get_memory(self.ctx), true);
             llama_sampler_reset(self.sampler);
         }
@@ -143,7 +271,7 @@ impl<'a> Engine<'a> {
 
     pub fn decode(&mut self, tokens: &[Token]) -> Result<()> {
         self.ready = false;
-        for chunk in tokens.chunks(256) {
+        for chunk in tokens.chunks(self.batch_size) {
             if self.stop.load(Ordering::Relaxed) {
                 return Err("stopped");
             }

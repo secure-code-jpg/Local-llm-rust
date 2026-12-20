@@ -1,4 +1,4 @@
-//! Bounded text-only CPU protocol. Model identity travels separately from text.
+//! Bounded text-only inference protocol. Model identity travels separately from text.
 use super::{
     Command, Id, downloads,
     wire::{self, Direction, Message},
@@ -15,6 +15,7 @@ pub const QUESTION: usize = 4096;
 #[serde(deny_unknown_fields)]
 pub struct Request {
     pub command: Command,
+    pub vulkan: bool,
     #[serde(deserialize_with = "read_history")]
     pub history: Vec<(String, String)>,
 }
@@ -49,6 +50,9 @@ impl Message for Request {
     const DIRECTION: Direction = Direction::Ui;
     const MAX: usize = wire::PROMPT;
     fn valid(&self, size: usize) -> bool {
+        if self.vulkan && !matches!(self.command, Command::Load { .. }) {
+            return false;
+        }
         match &self.command {
             Command::Run { prompt, .. } => {
                 !prompt.trim().is_empty()
@@ -90,8 +94,49 @@ impl Message for ToWorker {
     const DIRECTION: Direction = Direction::ToInference;
     const MAX: usize = wire::PROMPT;
     fn valid(&self, size: usize) -> bool {
-        self.0.valid(size)
+        !self.0.vulkan && self.0.valid(size)
     }
+}
+
+/// Only the supervisor can request a reduced retry on a new pipe.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Attempt {
+    Cpu,
+    Vulkan,
+    Reduced(u32),
+}
+
+impl Attempt {
+    pub fn limit(self) -> u32 {
+        match self {
+            Self::Cpu => 0,
+            Self::Vulkan => 257,
+            Self::Reduced(n) => n,
+        }
+    }
+
+    pub fn fallback(self, planned: Option<u32>) -> Option<Self> {
+        match (self, planned) {
+            (Self::Cpu, _) => None,
+            (Self::Vulkan, Some(n @ 2..=257)) => Some(Self::Reduced(n / 2)),
+            _ => Some(Self::Cpu),
+        }
+    }
+}
+
+impl Message for Attempt {
+    const DIRECTION: Direction = Direction::ToInference;
+    fn valid(&self, _: usize) -> bool {
+        !matches!(self, Self::Reduced(n) if !(1..=128).contains(n))
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Placement {
+    pub gpu_layers: u32,
+    pub layers: u32,
+    pub context: u32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -106,7 +151,8 @@ pub enum Finish {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Reply<S = String> {
-    Ready,
+    Planned(u32),
+    Ready(Placement),
     Trimmed(Id),
     Text(Id, S),
     Done(Id, Finish),
@@ -114,7 +160,16 @@ pub enum Reply<S = String> {
 impl<S: Serialize + AsRef<str>> Message for Reply<S> {
     const DIRECTION: Direction = Direction::Inference;
     fn valid(&self, _: usize) -> bool {
-        !matches!(self, Self::Text(_, text) if text.as_ref().is_empty() || text.as_ref().len() > wire::TOKEN)
+        match self {
+            Self::Planned(n) => *n <= 257,
+            Self::Ready(p) => {
+                (2..=257).contains(&p.layers)
+                    && p.gpu_layers <= p.layers
+                    && (512..=8192).contains(&p.context)
+            }
+            Self::Text(_, text) => !text.as_ref().is_empty() && text.as_ref().len() <= wire::TOKEN,
+            _ => true,
+        }
     }
 }
 
@@ -129,6 +184,7 @@ impl Message for Notice {
     const DIRECTION: Direction = Direction::ToUi;
     fn valid(&self, size: usize) -> bool {
         match self {
+            Self::Worker(_, Reply::Planned(_)) => false,
             Self::Worker(_, reply) => reply.valid(size),
             Self::Inventory(_) => size <= downloads::FRAME - 4,
             _ => size <= wire::CONTROL,
@@ -139,4 +195,14 @@ impl Message for Notice {
 pub fn send<T: Message>(output: &mut impl Write, frame: &T, scratch: &mut [u8]) -> io::Result<()> {
     output.write_all(wire::encode(frame, scratch)?)?;
     output.flush()
+}
+
+#[test]
+fn gpu_load_retries_are_bounded() {
+    use Attempt::*;
+    assert_eq!(Vulkan.fallback(None), Some(Cpu)); // no usable device
+    assert_eq!(Vulkan.fallback(Some(1)), Some(Cpu));
+    assert_eq!(Vulkan.fallback(Some(25)), Some(Reduced(12)));
+    assert_eq!(Reduced(12).fallback(Some(10)), Some(Cpu));
+    assert_eq!(Cpu.fallback(Some(0)), None);
 }

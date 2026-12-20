@@ -1,6 +1,6 @@
 # Build and packaging specification
 
-The preview runs its UI as an offline child of a restricted supervisor. Only the disposable transfer binary links the HTTP client. Only the CPU worker links the native engine. Keep generated artifacts and model weights outside Git.
+The preview runs its UI as an offline child of a restricted supervisor. Only the disposable transfer binary links the HTTP client. Only the CPU and Vulkan workers link the native engine. Keep generated artifacts and model weights outside Git.
 
 ## Version baseline
 
@@ -66,7 +66,7 @@ The UI uses eframe 0.38.1 (MIT OR Apache-2.0), which supplies the window, egui a
 
 The supervisor uses gio 0.22.11 (MIT) for the filtered D-Bus connection and Unix file descriptors. The shared Linux adapter uses libseccomp 0.4.0 (Apache-2.0 OR MIT) and libc 0.2.191 (Apache-2.0 OR MIT) for filters, descriptor checks and syscall probes. The 26.08 SDK includes GLib 2.88.3 and libseccomp 2.6.2. There is no daemon or inference library.
 
-The app ID is `io.github.secure_code_jpg.LocalLlm`. The complete runtime grants are `--socket=wayland`, `--device=dri` and `--share=network`. The release build installs the supervisor, UI, `local-llm-cpu` and `local-llm-transfer`. The `proof` feature is reserved for a [disposable test installation](TESTING.md#installed-isolation-checks). Never include it in a distributed build.
+The app ID is `io.github.secure_code_jpg.LocalLlm`. The complete runtime grants are `--socket=wayland`, `--device=dri` and `--share=network`. The release build installs the supervisor, UI, `local-llm-cpu`, `local-llm-vulkan` and `local-llm-transfer`. The `proof` feature is reserved for a [disposable test installation](TESTING.md#installed-isolation-checks). Never include it in a distributed build.
 
 The supervisor uses the storage library for private files. The helper reads only its compiled catalog. It uses the versions above of serde (derive) and serde_json for strict catalog and state records, sha2 without default features for streaming SHA-256, and rustix (std, fs, process, rand) for Linux directory-relative operations, owner checks, read-only mount checks and OS-generated chat IDs. All offer MIT or Apache-2.0. Tests alone use tempfile 3.27.0 (MIT or Apache-2.0, default features off) for disposable roots. The Flatpak build stages the catalog, including the small pointer fixtures.
 
@@ -86,16 +86,12 @@ org.freedesktop.Sdk.Extension.rust-stable 93b293587a9f7bb490c6ed51e8b2647a99e206
 
 CI prints the declared licenses in the Linux Cargo graph. The embedded fonts add OFL-1.1 and Ubuntu-font-1.0 terms. Include their notices and the third-party code notices in the release review. The preview is a development build.
 
-## Step 07 CPU build
+## Native workers
 
-Connected preparation requires curl, tar, sha256sum and libclang development headers. It verifies the source archive for the pinned MIT-licensed llama.cpp revision and runs a host-only bindgen 0.73.2 tool (BSD-3-Clause, runtime loading only). The Flatpak SDK consumes the same headers, sources and generated allowlist offline. Move both `vendor/` and `native/` aside when refreshing. Never commit either directory.
+Connected preparation uses Python 3.12 or newer, curl, tar, sha256sum and libclang development headers. It verifies the pinned MIT-licensed llama.cpp archive, then runs host-only bindgen 0.73.2 (BSD-3-Clause, runtime loading only) against the staged headers. Move both `vendor/` and `native/` aside before refreshing. Never commit either directory.
 
-For local linking after preparation run `packaging/native.sh` from the repository root with CMake, Ninja and a C++ compiler. Only static CPU archives are linked into `local-llm-cpu`. The build disables host-native tuning, plugin loading, GPU backends, OpenMP, server, tools and downloads. The x86-64 CPU build targets AVX2, BMI2, FMA and F16C. The worker uses at most eight available CPU threads.
+The [verified source manifest](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/ggml/src/ggml-vulkan/cmake/shaderc/sources.json) pins Shaderc v2026.4 and its glslang, SPIRV-Tools and SPIRV-Headers revisions. Preparation verifies each SHA-256 before extraction. Vulkan uses the embedded shader compiler at runtime. Shaderc and SPIRV-Tools use Apache-2.0, SPIRV-Headers uses MIT and glslang includes multiple licenses. The manifest installs the upstream notices. No shader compiler executable or driver is bundled.
 
-## Later native builds
+For local linking run `packaging/native.sh` from the repository root with CMake, Ninja, Python, a C++17 compiler and Vulkan development headers and loader. The SDK build uses the same script offline with `GGML_VULKAN_SHADERC_SOURCE_DIR`. It keeps a CPU-only ggml registry before enabling Vulkan. Both binaries share the same static llama.cpp build and small adapter for the pinned C++ memory and placement APIs. Only `local-llm-vulkan` links the Vulkan registry, backend, shader compiler and system loader. Check that the [runtime Mesa extension](https://docs.flatpak.org/en/latest/extension.html) supplies the driver on hardware.
 
-Verify the [runtime Mesa extension](https://docs.flatpak.org/en/latest/extension.html) supplies the Vulkan driver. Never bundle host driver files.
-
-1. Stage CMake, a C++ compiler, Vulkan headers/loader, libclang for bindgen and build-time Python where required. Add a matching build-only LLVM extension if needed. Follow [the release build guide](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/docs/build.md) and [pinned shader sources](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/ggml/src/ggml-vulkan/cmake/shaderc/sources.json). Stage Shaderc v2026.4 and its matching glslang, SPIRV-Tools and SPIRV-Headers locally in the expected third_party layout. Set `GGML_VULKAN_SHADERC_SOURCE_DIR`. Disable CMake network fetching. Do not run a dependency sync inside the builder.
-2. Build the llama library with `GGML_VULKAN=ON`, portable CPU settings and `GGML_NATIVE=OFF`. Build only required targets. Disable optional network, tools, server, tests, examples, dynamic plugin discovery and unrelated accelerator backends using supported release options. Check the CMake cache and unused-option warnings. Package the required native libraries and notices. No host CPU-specific instructions outside runtime-dispatched paths.
-3. Generate the matching bindings, build Rust with locked offline inputs, verify native linkage inside the installed runtime and test real portal children. Preserve symbols separately for local debugging. No downloaded models, compiler, headers, test helpers or private configuration in release output.
+Host-native tuning, dynamic backend discovery, OpenMP, RPC, server, tools and examples are disabled. The x86-64 CPU build targets AVX2, BMI2, FMA and F16C. The worker uses at most eight available CPU threads.

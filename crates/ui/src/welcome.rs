@@ -304,7 +304,7 @@ impl App {
                     ui.label(RichText::new("You").strong().color(MUTED));
                     ui.add(egui::Label::new(question.as_str()).wrap().selectable(true));
                     ui.add_space(6.0);
-                    ui.label(RichText::new(if s.cpu.as_ref().is_some_and(|cpu| i >= cpu.demo_turns) {"Local LLM  /  CPU"} else {"Local LLM  /  Demo"}).strong().color(MINT));
+                    ui.label(RichText::new(if s.cpu.as_ref().is_some_and(|cpu| i >= cpu.demo_turns) {"Local LLM"} else {"Local LLM  /  Demo"}).strong().color(MINT));
                     ui.add(
                         egui::Label::new(if answer.is_empty() {
                             s.status()
@@ -329,7 +329,7 @@ impl App {
         } else if s.cpu.is_none() {
             hint(
                 ui,
-                "Ctrl+D starts a demo. Download saves real weights from huggingface.co and enables CPU chat.",
+                "Ctrl+D starts a demo. Download saves real weights from huggingface.co and enables local chat.",
             );
         } else {
             hint(
@@ -429,10 +429,22 @@ impl App {
     }
     fn settings(&mut self, ui: &mut Ui, s: &mut Session) {
         ui.heading("Settings");
-        if s.cpu.is_some() {
+        let can_change = !s.busy() && s.loaded.is_none();
+        if let Some(cpu) = &mut s.cpu {
+            ui.add_enabled_ui(can_change, |ui| {
+                ui.checkbox(&mut cpu.vulkan, "Try Intel integrated graphics (Vulkan)");
+            });
             hint(
                 ui,
-                "CPU only. Model presets set context and output limits. Decoding is greedy.",
+                if can_change {
+                    "Fits layers to shared memory. Falls back to CPU if unavailable."
+                } else {
+                    "Unload the model to change acceleration."
+                },
+            );
+            hint(
+                ui,
+                "Model presets set context and output limits. Decoding is greedy.",
             );
             hint(ui, "History is session-only. Search is disabled.");
             hint(
@@ -608,15 +620,31 @@ impl App {
                         })
                         .color(MINT),
                     );
-                    hint(
-                        ui,
-                        format!(
-                            "{}  /  {}  /  {}",
-                            if s.cpu.is_some() { "CPU" } else { "Demo" },
-                            s.loaded.map_or("No weights", |i| NAMES[i]),
-                            s.status()
-                        ),
-                    );
+                    let model = s.loaded.map_or("No weights", |i| NAMES[i]);
+                    if let Some(cpu) = &s.cpu
+                        && let Some(p) = cpu.placement
+                    {
+                        let backend = if p.gpu_layers > 0 {
+                            "Intel Vulkan"
+                        } else if cpu.vulkan {
+                            "CPU fallback"
+                        } else {
+                            "CPU"
+                        };
+                        hint(
+                            ui,
+                            format!(
+                                "{model}  /  {backend}  /  {}/{} GPU layers  /  {} tokens  /  {}",
+                                p.gpu_layers,
+                                p.layers,
+                                p.context,
+                                s.status()
+                            ),
+                        );
+                    } else {
+                        let mode = if s.cpu.is_some() { "Local" } else { "Demo" };
+                        hint(ui, format!("{mode}  /  {model}  /  {}", s.status()));
+                    }
                     if s.busy() && self.tab != 0 && ui.button("Stop").clicked() {
                         s.stop(now);
                     }

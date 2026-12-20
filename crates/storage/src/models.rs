@@ -215,7 +215,7 @@ impl Message for Binding {
 }
 
 impl Binding {
-    /// Called only after the CPU sandbox checks. Match the supervisor's
+    /// Called only after the inference sandbox checks. Match the supervisor's
     /// verified inode, including times, on a read-only bind before native code.
     pub fn open(&self) -> io::Result<File> {
         let path = std::env::home_dir()
