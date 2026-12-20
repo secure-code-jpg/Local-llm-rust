@@ -1,6 +1,6 @@
 # Progress
 
-**4 of 12 steps verified.** Step 08 adds optional Intel Vulkan. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
+**4 of 13 steps verified.** Step 08 adds optional Intel Vulkan. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
@@ -11,18 +11,19 @@
 | 05 | Catalog and storage | In progress | M1–M3 and the Fast handoff passed. Check rejection of a substituted bind and exit before deletion. |
 | 06 | Downloads | In progress | Fast digest confirmed independently. Verify installed transfer, cancellation and offline restart. |
 | 07 | CPU | Verified | [Installed Fast, Stop and unload](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50301054248) and [UI retry test](crates/ui/src/live.rs) |
-| 08 | Vulkan | In progress | [Intel hardware checks G1–G3](docs/TESTING.md#intel-hardware-checks) |
+| 08 | Vulkan | Implemented | [Flatpak CI](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50657253396) passed. Hardware validation is Step 10. |
 | 09 | Memory recovery | Pending | Background timer, worker exit, repeated measurements |
-| 10 | SearXNG | Pending | One-request capture and hostile-result tests |
-| 11 | Security and performance | Pending | Review and sanitized measurements |
-| 12 | Packaging | Pending | Reproducible install and release checklist |
+| 10 | Intel hardware validation | Pending | [G1–G3](docs/TESTING.md#intel-hardware-checks) and P1–P3 on the owner’s Wayland desktop |
+| 11 | SearXNG | Pending | One-request capture and hostile-result tests |
+| 12 | Security and performance | Pending | Review and sanitized measurements |
+| 13 | Packaging | Pending | Reproducible install and release checklist |
 
 ## Step 08 · 2026-12-20
 
 - Added optional Intel integrated Vulkan in a dedicated offline worker. CPU retains its own registry and needs no Vulkan loader. Both use the same verified file, preset and chat protocol. The UI shows the backend, GPU layers and context.
 - Added shared-memory fitting using llama.cpp estimates, allocation checks and a bounded retry sequence after confirmed exit. No new Flatpak grants. Staged the four pinned shader dependencies for offline builds.
-- Local workspace Clippy and the shared-memory budget test passed. The pinned shader compiler built from staged sources.
-- **Deferred to Intel hardware.** This runner exposes no DRI device. Run [G1–G3](docs/TESTING.md#intel-hardware-checks) on the installed Wayland Flatpak with verified Fast. Confirm real GPU work, responsive Stop and unload, recovery under pressure and matched CPU/Vulkan performance. Keep the hardware gate open until measured.
+- Workspace Clippy, memory fitting, retry and partial-reply recovery tests passed. Both release workers built. A synthetic CPU run decoded and reset successfully, a constrained load refused allocation and Vulkan declined a host without an Intel GPU.
+- **Deferred to Step 10.** This runner exposes no DRI device. Run [G1–G3](docs/TESTING.md#intel-hardware-checks) on the installed Wayland Flatpak with verified Fast. Confirm real GPU work, responsive Stop and unload, recovery under pressure and matched CPU/Vulkan performance. Keep the hardware gate open until measured.
 
 ## Step 07 · 2026-12-20 · [PR #6](https://github.com/secure-code-jpg/Local-llm-rust/pull/6)
 

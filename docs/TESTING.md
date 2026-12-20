@@ -102,7 +102,7 @@ For an explicitly authorized live test only, dispatch the Flatpak workflow on a 
 
 ## Intel hardware checks
 
-Step 08 remains open until these checks pass on a Wayland desktop with Intel integrated graphics. Use the installed preview, an already verified Fast model and networking revoked. Keep device details and raw traces local.
+Step 10 covers G1–G3 below and the [P1–P3 measurements](#performance-and-release) on a Wayland desktop with Intel integrated graphics. Use the installed preview, an already verified Fast model and networking revoked. Keep device details and raw traces local.
 
 - [ ] **G1 · Placement and activity.** Start on CPU, then unload and enable **Try Intel integrated graphics (Vulkan)** in Settings. Confirm the Intel Vulkan label, nonzero GPU layer count and 2048-token context. Correlate generation with activity from the worker in an Intel GPU monitor. Check that no software renderer is selected. Confirm the window stays responsive, Esc stops output and Unload ends GPU activity.
 - [ ] **G2 · Constrained run.** In an isolated test session use a memory limit that forces a smaller fit or refusal. Observe the worker sequence. Require exit before each replacement, at most one smaller Vulkan attempt and at most one CPU attempt. Keep the same model and context. Check missing or unsupported GPU operations and device loss during a reply. The chat must survive without automatic replay. Verify a fresh request on CPU.
