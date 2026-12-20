@@ -3,7 +3,7 @@ use crate::demo::{Install, Session};
 use eframe::egui;
 use local_llm_core::{
     Command, Event, Id, Worker,
-    cpu::{Finish, Notice, Reply, Request, send},
+    cpu::{Client, Finish, Notice, Reply, Request, send},
     wire,
 };
 use std::{
@@ -14,13 +14,14 @@ use std::{
 };
 
 pub struct Cpu {
-    tx: mpsc::SyncSender<Request>,
+    tx: mpsc::SyncSender<Client>,
     generation: Option<Id>,
     loading: Option<usize>,
     turn: Option<Id>,
     stopping: bool,
     closing: bool,
     complete: [bool; 32],
+    pub demo_turns: usize,
 }
 
 impl Cpu {
@@ -77,7 +78,11 @@ impl Cpu {
             Command::Stop { .. } => self.stopping = true,
             Command::Shutdown(_) => self.closing = true,
         }
-        if self.tx.try_send(Request { command, history }).is_err() {
+        if self
+            .tx
+            .try_send(Client::Cpu(Request { command, history }))
+            .is_err()
+        {
             // Losing the control channel must also end the portal session.
             std::process::exit(1);
         }
@@ -85,7 +90,10 @@ impl Cpu {
 }
 
 impl Session {
-    fn attach(&mut self, tx: mpsc::SyncSender<Request>, inventory: [bool; 4]) {
+    pub fn attach(&mut self, tx: &mpsc::SyncSender<Client>, inventory: [bool; 4]) {
+        if self.cpu.is_none() && !inventory.contains(&true) {
+            return;
+        }
         self.files = inventory.map(|installed| {
             if installed {
                 Install::Ready
@@ -93,8 +101,12 @@ impl Session {
                 Install::Empty
             }
         });
+        if self.cpu.is_some() {
+            return;
+        }
         self.cpu = Some(Cpu {
-            tx,
+            demo_turns: self.turns.len(),
+            tx: tx.clone(),
             generation: None,
             loading: None,
             turn: None,
@@ -109,6 +121,7 @@ impl Session {
         self.note = "";
         if let Some(cpu) = &mut self.cpu {
             cpu.complete.fill(false);
+            cpu.demo_turns = 0;
         }
     }
     fn notice(&mut self, msg: Notice, now: Duration) {
@@ -182,10 +195,12 @@ pub fn connect(
     shared: Arc<(Mutex<Session>, Condvar)>,
     ctx: egui::Context,
     start: Instant,
-    inventory: [bool; 4],
-) {
+) -> io::Result<mpsc::SyncSender<Client>> {
     let (tx, rx) = mpsc::sync_channel(4);
-    shared.0.lock().unwrap().attach(tx, inventory);
+    let Notice::Inventory(status) = wire::read(io::stdin().lock(), &mut [0; 1024])? else {
+        return Err(io::ErrorKind::InvalidData.into());
+    };
+    shared.0.lock().unwrap().inventory = Some(status);
     thread::spawn(move || {
         let mut buf = vec![0; wire::PROMPT + 4];
         let mut pipe = io::stdout().lock();
@@ -203,7 +218,10 @@ pub fn connect(
             if s.closed {
                 return;
             }
-            s.notice(report, start.elapsed());
+            match report {
+                Notice::Inventory(status) => s.inventory = Some(status),
+                _ => s.notice(report, start.elapsed()),
+            }
             let repaint = !s.background;
             drop(s);
             shared.1.notify_one();
@@ -213,17 +231,24 @@ pub fn connect(
         }
         std::process::exit(1);
     });
+    Ok(tx)
 }
 
 #[test]
 fn failed_load_allows_retry_without_replaying_the_failed_turn() {
     let (tx, rx) = mpsc::sync_channel(1);
     let mut session = Session::default();
-    session.attach(tx, [true, false, false, false]);
+    session.attach(&tx, [true, false, false, false]);
     let now = Duration::ZERO;
+    let receive = || {
+        let Client::Cpu(req) = rx.try_recv().unwrap() else {
+            panic!("unexpected model operation")
+        };
+        req
+    };
     let load = |session: &mut Session, text: &str| {
         assert!(session.send(0, &mut text.to_owned(), now));
-        let Command::Load { generation, .. } = rx.try_recv().unwrap().command else {
+        let Command::Load { generation, .. } = receive().command else {
             panic!("expected a new load");
         };
         generation
@@ -237,7 +262,7 @@ fn failed_load_allows_retry_without_replaying_the_failed_turn() {
     let retry = load(&mut session, "retry");
     assert_ne!(first, retry);
     session.notice(Notice::Worker(retry, Reply::Ready), now);
-    let req = rx.try_recv().unwrap();
+    let req = receive();
     assert!(matches!(req.command, Command::Run { prompt, .. } if prompt == "retry"));
     assert!(req.history.is_empty());
     session.notice(Notice::Exited(retry, true), now);

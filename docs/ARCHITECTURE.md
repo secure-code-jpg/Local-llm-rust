@@ -91,11 +91,13 @@ Start with [eframe's logic hook](https://docs.rs/eframe/latest/eframe/trait.App.
 
 **Teardown.** Cooperatively stop at safe token/batch boundaries. Free the sampler, context, model, backend and file handles in ownership order and exit. After a two-second grace period use portal `SpawnSignal` for the tracked job, escalate after one more second if needed and await `SpawnExited`. Never signal a raw host PID. If teardown is unconfirmed, report a blocked state and refuse a second worker. Remove all parent-side model handles and discard stale tokens. GPU driver cleanup may lag. Reclaimable filesystem cache can persist.
 
-## Step 04 demo with an empty store
+## Preview and transfer control
 
-The isolated UI owns a synthetic session. It drives the core state machine directly with mock worker events. A single thread waits on a condition variable for the earliest simulated transfer, token or idle deadline. The logic hook relays focus even when paint is skipped. Returning to the window rechecks the deadline before cancelling it. Each session is bounded to 32 turns and each draft to 4,096 UTF-8 bytes at send time. No token backlog is retained outside the conversation.
+With an empty store the isolated UI starts a synthetic session. It drives the core state machine directly with mock worker events. A single thread waits on a condition variable for the earliest simulated transfer, token or idle deadline. The logic hook relays focus even when paint is skipped. Returning to the window rechecks the deadline before cancelling it. Each session is bounded to 32 turns and each draft to 4,096 UTF-8 bytes at send time. No token backlog is retained outside the conversation.
 
-Settings are session-only. Downloads, verification, installation and model output are synthetic. The search endpoint field is inert. The speaker and prompt never appear in the window title. Real workers will require the supervisor-owned timer, validated IPC, storage and permission checks described above. The demo uses elapsed monotonic time and does not promise to include time suspended.
+Settings are session-only. Try demo and Ctrl+D still use the simulator. Download, Resume, Restart and Delete file use separate supervisor actions. The search endpoint field is inert. The speaker and prompt never appear in the window title. When a catalog file is installed, CPU mode takes over. Earlier simulated replies stay labeled and are excluded from model context. The demo uses elapsed monotonic time and does not promise to include time suspended.
+
+The UI pipes carry distinct CPU and model management messages. Download requests and snapshots are limited to 1 KiB. The UI drains progress independently of rendering. The supervisor consumes one approval and binds the job ID to a new set of pipes. The helper receives a catalog enum and offset on stdin. Stdout carries only bytes. The supervisor maps stderr to a separate typed validator pipe and never logs its contents. An eight-entry channel carries controls and progress, while model bytes go directly to the disk thread. Cancellation signals only the portal-tracked transfer and waits for its exit. A successful exit and a verified staging file are both required for publication.
 
 ## UI contract
 
@@ -108,17 +110,17 @@ Store models under `$XDG_DATA_HOME/models`, optional local transcripts under `$X
 
 ## Supervisor storage · Step 05
 
-The supervisor uses `Store::open` as the single writer lock. It exclusively locks both existing Flatpak XDG roots. Avoid reopening the data directory for a second lock in the same process. Use `Store::parts` to keep chat operations independent of a model handoff.
+The supervisor calls `Store::open` after sealing and uses its single-writer locks. It exclusively locks both existing Flatpak XDG roots. Avoid reopening the data directory for a second lock in the same process. Use `Store::parts` to keep chat operations independent of a model handoff.
 
 - `$XDG_CONFIG_HOME/private-v1/settings.json` stores the selection and opt-in flag. Missing settings select Medium with saving off. Invalid or unsupported records block history access and preference changes until explicit reset. Disabling saving leaves earlier records intact. Deletion is separate.
 - `$XDG_DATA_HOME/chats/<random-id>.json` holds version 1 completed user and visible answer pairs. The supervisor must omit private reasoning, tool state and credentials. Limits are 64 chats, 128 turns and 256 KiB of text per chat, with a 2 MiB encoded ceiling. Exceeding a bound returns an error without evicting another chat.
-- `$XDG_DATA_HOME/models/<catalog-filename>` holds complete artifacts only. A single 64 KiB buffer streams the size and SHA-256 checks. Run blocking storage work away from the timer and IPC event loop. For a cancelled transfer the source must return an error. Resumable partials belong to Step 06.
+- `$XDG_DATA_HOME/models/<catalog-filename>` holds complete artifacts only. A single 64 KiB buffer streams the size and SHA-256 checks. Run blocking storage work away from the timer and IPC event loop. For a cancelled transfer the source must return an error. A separate `.part` file can be resumed only with its matching catalog digest and validator fingerprint.
 - Private directories use mode 0700, records 0600 and published weights 0400. A same-directory exclusive `.pending-v1` is synced, renamed and followed by directory sync. A restart discards abandoned staging files under the writer lock. A directory sync error after rename leaves durability uncertain. Reopen before deciding which version survived.
 - Only `Models::verify` yields a pinned handoff. Check `exposure` immediately before portal spawn and validate the actual read-only binding before parsing. Keep the handoff through confirmed exit so model mutation stays excluded. This library cannot establish the portal binding or worker lifetime by itself.
 
 ## Step 07 CPU worker
 
-The supervisor sends a four-entry inventory without hashing on startup. For an installed model the UI drives the Step 03 state machine and sends only versioned load, run, stop and shutdown requests. The supervisor independently checks generations, one active turn, message sizes and deadlines. A dedicated reader cancels hashing even when the supervisor is busy. Model mutation remains excluded until the portal reports worker exit. A failed or uncertain exit blocks replacement.
+The supervisor sends a four-entry inventory without hashing on startup. For an installed model the UI drives the Step 03 state machine and sends versioned load, run, stop and shutdown requests. File management requires an unloaded worker. The offline lock remains available in either mode. The supervisor independently checks generations, one active turn, message sizes and deadlines. A dedicated reader cancels hashing even when the supervisor is busy. Model mutation remains excluded until the portal reports worker exit. A failed or uncertain exit blocks replacement.
 
 The CPU worker opens the read-only bind at the fixed catalog location, compares the supervisor's inode, device, length and timestamps and gives llama.cpp the open descriptor via procfs. The supervisor rechecks its handoff before relaying readiness. The worker evaluates at most 256 tokens per batch and uses a native atomic abort callback. The inference thread alone owns the model, context, batch and sampler.
 

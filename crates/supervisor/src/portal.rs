@@ -126,6 +126,7 @@ impl Portal {
         role: Role,
         input: impl AsFd,
         output: impl AsFd,
+        diagnostics: impl AsFd,
         model: Option<std::os::fd::BorrowedFd<'_>>,
     ) -> Result<u32> {
         if self.exits.borrow().len() >= 3 {
@@ -136,6 +137,7 @@ impl Portal {
         let command = match role {
             Role::Ui => "/app/bin/local-llm-ui",
             Role::Cpu => "/app/bin/local-llm-cpu",
+            Role::Transfer => "/app/bin/local-llm-transfer",
             _ => return Err("worker disabled"),
         };
         #[cfg(feature = "proof")]
@@ -152,7 +154,7 @@ impl Portal {
         map.insert(1u32, Handle(fds.append(output).map_err(|_| "stdout map")?));
         map.insert(
             2u32,
-            Handle(fds.append(std::io::stderr()).map_err(|_| "stderr map")?),
+            Handle(fds.append(diagnostics).map_err(|_| "stderr map")?),
         );
         let mut options = BTreeMap::new();
         options.insert("sandbox-flags", shares.to_variant());
@@ -231,9 +233,9 @@ impl Portal {
         // host PID or allow a replacement before a matching SpawnExited.
         let timer = glib::timeout_add_local(Duration::from_secs(1), || glib::ControlFlow::Continue);
         let mut next = 2;
-        let result = loop {
-            if self.exits.borrow().get(&pid).is_some_and(Option::is_some) {
-                break self.wait(pid).map(|_| ());
+        let result = (|| loop {
+            if self.take_exit(pid)?.is_some() {
+                break Ok(());
             }
             let elapsed = start.elapsed().as_secs();
             if elapsed >= 6 || self.connection.is_closed() {
@@ -241,23 +243,52 @@ impl Portal {
             }
             if elapsed >= next && next <= 3 {
                 let signal = if next == 2 { 15u32 } else { 9u32 };
-                let _ = self.connection.call_sync(
-                    Some(NAME),
-                    PATH,
-                    NAME,
-                    "SpawnSignal",
-                    Some(&(pid, signal, false).to_variant()),
-                    None,
-                    DBusCallFlags::NONE,
-                    1000,
-                    gio::Cancellable::NONE,
-                );
+                self.signal_group(pid, signal)?;
                 next += 1;
             }
             glib::MainContext::default().iteration(true);
-        };
+        })();
         timer.remove();
         result
+    }
+
+    #[cfg(not(feature = "proof"))]
+    pub fn take_exit(&self, pid: u32) -> Result<Option<u32>> {
+        if self.connection.is_closed() {
+            return Err("lost portal");
+        }
+        let mut exits = self.exits.borrow_mut();
+        let status = *exits.get(&pid).ok_or("untracked process")?;
+        if status.is_some() {
+            exits.remove(&pid);
+        }
+        Ok(status)
+    }
+
+    pub fn terminate(&self, pid: u32) -> Result<()> {
+        self.signal_group(pid, 9)
+    }
+
+    fn signal_group(&self, pid: u32, signal: u32) -> Result<()> {
+        if !self.exits.borrow().contains_key(&pid) {
+            return Err("untracked process");
+        }
+        // Spawn returns the launcher PID. Killing only the launcher leaves the
+        // sandboxed helper alive. Target the dedicated group created by the
+        // portal, just as WATCH_BUS does. Still require SpawnExited and pipe
+        // closure before releasing the transfer slot.
+        let _ = self.connection.call_sync(
+            Some(NAME),
+            PATH,
+            NAME,
+            "SpawnSignal",
+            Some(&(pid, signal, true).to_variant()),
+            None,
+            DBusCallFlags::NONE,
+            2000,
+            gio::Cancellable::NONE,
+        );
+        Ok(())
     }
 
     pub fn wait(&self, pid: u32) -> Result<u32> {

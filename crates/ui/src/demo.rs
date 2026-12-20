@@ -1,8 +1,8 @@
-//! UI session. Only an empty inventory enables the simulator.
-use local_llm_core::{Action, Command, Event, Id, Model, State, Worker};
+//! Session state and optional offline simulator. No file, HTTP or native model handles.
+use local_llm_core::{Action, Command, Event, Id, State, Worker};
 use std::time::Duration;
 
-pub const MODELS: [Model; 4] = [Model::Fast, Model::Search, Model::Medium, Model::Large];
+pub use local_llm_core::downloads::MODELS;
 pub const NAMES: [&str; 4] = ["Fast", "Search", "Medium", "Large"];
 pub const LIMIT: usize = 4096;
 
@@ -42,6 +42,7 @@ const WORDS: &[&str] = &[
 ];
 
 pub struct Session {
+    pub inventory: Option<local_llm_core::downloads::Status>,
     pub cpu: Option<crate::live::Cpu>,
     pub note: &'static str,
     core: State,
@@ -59,6 +60,7 @@ pub struct Session {
 impl Default for Session {
     fn default() -> Self {
         Self {
+            inventory: None,
             cpu: None,
             note: "",
             core: State::new(false),

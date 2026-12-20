@@ -2,16 +2,22 @@
 
 A small, local chat client for Linux, planned with Codex. The design uses Rust and egui on Wayland, with llama.cpp for inference and Vulkan for GPU acceleration. Flatpak is the only distribution target.
 
-**Step 07 · CPU inference preview.** With no installed models the app opens the interactive demo. When the private store contains a catalog model, select it in Models and choose Load or send a message from Chat. The supervisor verifies the file before starting the offline CPU worker. Esc stops generation. Chat stays in memory. No weights are bundled. In-app downloads and search are still unavailable. Use Flatpak 1.18.6 with the v8 spawn portal. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
+**Step 07 · Local CPU chat.** Choose **Download** in Models to save a pinned GGUF from Hugging Face. Select an installed model in Chat and send a message to load it in an isolated offline worker. Esc stops generation. Chat stays in memory. No weights are bundled, nothing downloads on launch and web search is disabled. Use Flatpak 1.18.6 with the v8 spawn portal. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
 
-## Try the demo with an empty store
+## Download a model
 
-1. Press **Ctrl+2** for Models, then **Ctrl+D** to simulate downloading the selected preset. Try interrupting and resuming a download. Wait for verification.
+Open Models with **Ctrl+2** and check the size before clicking **Download**. Cancel from any tab or enable **Lock offline** in Settings. Use **Resume** for an eligible partial file or **Restart** to request the whole file again. A transfer never resumes automatically. **Delete file** requires confirmation.
+
+The supervisor checks length and SHA-256 before publication. After restarting, **On disk** indicates presence only. The supervisor verifies the file before loading. Unload the current model before downloading or deleting files.
+
+## Try the offline demo with an empty store
+
+1. Press **Ctrl+2** for Models, then **Ctrl+D** or **Try demo** to simulate a transfer without network or disk access to model files.
 2. Press **Ctrl+1** to focus the chat draft. Enter sends, Shift+Enter inserts a newline and Esc stops a reply. Use Tab and Space to reach and activate controls.
-3. Open Settings with **Ctrl+3**. Locking offline cancels the simulated transfer. The preview never contacts the example search endpoint.
+3. Open Settings with **Ctrl+3**. Locking offline cancels active transfers. The preview never contacts the example search endpoint.
 4. Leave a ready model unfocused for two minutes. Check that it stays unloaded when you return and your draft is intact.
 
-Run the installed preview offline with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm`. The preview makes no network requests. If isolation is unavailable, startup fails.
+Run the installed preview offline with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm`. This disables real downloads. If isolation is unavailable, startup fails.
 
 ## CPU reference
 
@@ -19,12 +25,11 @@ The development build recognizes only the [catalog](catalog/models.json) filenam
 
 CPU mode uses preset context and response limits, greedy decoding and up to eight available CPU threads. A notice reports when older turns are omitted. New chat starts with an empty context. The search preset works as a local text model only.
 
-## Planned behavior with downloads
+## Chat workflow
 
 1. Open **Models** and download one of the four pinned GGUF files. No model downloads on first launch.
 2. In **Chat**, select a model and send a message. The first request loads it. Answers stream locally. Stop a response or unload the model at any time.
-3. To search, explicitly select **Web search** with Lucy, review the query and destination, then approve one request. Results come back as numbered snippets with source links. Local chat never silently becomes a search.
-4. Leave the window in the background for two idle minutes and the model process exits. The conversation stays available. Returning to the window alone does not reload the model.
+3. Leave the window in the background for two idle minutes and the model process exits. The conversation stays available. Returning to the window alone does not reload the model.
 
 A running answer can finish in the background. Its two minutes start after completion or cancellation. Wayland does not reliably report minimization, so an unfocused window can also qualify. See [lifecycle and memory](docs/ARCHITECTURE.md#idle-unload).
 
@@ -45,11 +50,11 @@ One model in memory at a time. Sizes are rounded disk downloads, not memory requ
 | --- | --- |
 | `--socket=wayland` | Display the window |
 | `--device=dri` | Render the UI and accelerate inference |
-| `--share=network` | Explicit model downloads and individual approved searches |
+| `--share=network` | Explicit model downloads |
 
-Flatpak grants network access for the app as a whole. The supervisor seals its socket access before launching the offline UI. Only a separate [test installation](docs/TESTING.md#installed-isolation-checks) contains dummy inference and transfer workers. No analytics, remote inference, background updates or listening server.
+Flatpak grants network access for the app as a whole. The supervisor seals its socket access before launching the offline UI. A fresh transfer sandbox gets one approved model and offset. It has no access to app files. No analytics, remote inference, background updates or listening server.
 
-Once downloads are implemented, the goal is to keep local chat available after you revoke network access in Flatpak and restart the app. [SearXNG setup and offline controls](docs/NETWORK.md) · [Security boundaries and reporting](SECURITY.md)
+The demo and installed file list remain available offline. [SearXNG setup and offline controls](docs/NETWORK.md) · [Security boundaries and reporting](SECURITY.md)
 
 ## Building the project
 

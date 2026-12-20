@@ -1,4 +1,6 @@
+mod download;
 use crate::{ModelId, artifact, files::Dir, index};
+pub use download::Staged;
 use local_llm_core::{
     Id,
     wire::{Direction, Message},

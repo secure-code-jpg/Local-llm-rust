@@ -6,6 +6,7 @@ use std::{env, ffi::OsStr, path::Path, process::ExitCode};
 use eframe::egui;
 
 mod demo;
+mod downloads;
 mod live;
 mod welcome;
 
@@ -35,11 +36,6 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let Ok(local_llm_core::cpu::Notice::Inventory(inventory)) =
-        local_llm_core::wire::read(std::io::stdin().lock(), &mut [0; 1024])
-    else {
-        return ExitCode::FAILURE;
-    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_app_id(APP_ID)
@@ -51,7 +47,7 @@ fn main() -> ExitCode {
     match eframe::run_native(
         "Local LLM",
         options,
-        Box::new(move |cc| Ok(Box::new(welcome::App::new(cc.egui_ctx.clone(), inventory)))),
+        Box::new(|cc| Ok(Box::new(welcome::App::connect(cc.egui_ctx.clone())?))),
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => {

@@ -1,8 +1,9 @@
 use crate::demo::{Install, LIMIT, MODELS, NAMES, Session};
+use crate::downloads::Downloads;
 use eframe::egui::{
     self, Button, Color32, Frame, Key, Modifiers, RichText, ScrollArea, TextEdit, Ui,
 };
-use local_llm_core::Action;
+use local_llm_core::{Action, downloads::Request};
 use std::{
     sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
@@ -68,6 +69,7 @@ impl Default for Prefs {
 type Shared = Arc<(Mutex<Session>, Condvar)>;
 pub struct App {
     session: Shared,
+    downloads: Downloads,
     start: Instant,
     tab: usize,
     selected: usize,
@@ -80,13 +82,16 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(ctx: egui::Context, inventory: [bool; 4]) -> Self {
+    pub fn connect(ctx: egui::Context) -> std::io::Result<Self> {
+        let mut app = Self::new(ctx.clone());
+        app.downloads.tx = Some(crate::live::connect(app.session.clone(), ctx, app.start)?);
+        Ok(app)
+    }
+
+    fn new(ctx: egui::Context) -> Self {
         let session: Shared = Arc::default();
         let shared = session.clone();
         let start = Instant::now();
-        if inventory.contains(&true) {
-            crate::live::connect(session.clone(), ctx.clone(), start, inventory);
-        }
         // A single sleeper owns all idle and simulated deadlines. No token queue, frame
         // polling or renderer dependency. Never call egui with the mutex held.
         std::thread::spawn(move || {
@@ -113,13 +118,10 @@ impl App {
         });
         Self {
             session,
+            downloads: Downloads::default(),
             start,
             tab: 0,
-            selected: if inventory[2] {
-                2
-            } else {
-                inventory.iter().position(|&x| x).unwrap_or(2)
-            },
+            selected: 2,
             draft: String::new(),
             prefs: Prefs::default(),
             confirm: None,
@@ -129,6 +131,7 @@ impl App {
         }
     }
     fn navigate(&mut self, tab: usize) {
+        self.downloads.dismiss();
         self.tab = tab;
         self.confirm = None;
         self.focus_editor = tab == 0;
@@ -234,7 +237,8 @@ impl App {
                             self.navigate(1);
                         }
                     } else {
-                        let can = self.confirm.is_none()
+                        let can = !self.downloads.busy()
+                            && self.confirm.is_none()
                             && !self.draft.trim().is_empty()
                             && self.draft.len() <= LIMIT
                             && s.turns.len() < 32;
@@ -281,7 +285,7 @@ impl App {
                             } else if ready {
                                 "Replies are simulated. Your messages stay in this window."
                             } else {
-                                "Try the full workflow with simulated files and replies."
+                                "Try the offline demo in Models. Chat replies are simulated."
                             },
                         );
                         ui.add_space(10.0);
@@ -295,12 +299,12 @@ impl App {
                         }
                     });
                 }
-                for (question, answer) in &s.turns {
+                for (i, (question, answer)) in s.turns.iter().enumerate() {
                     ui.add_space(12.0);
                     ui.label(RichText::new("You").strong().color(MUTED));
                     ui.add(egui::Label::new(question.as_str()).wrap().selectable(true));
                     ui.add_space(6.0);
-                    ui.label(RichText::new(if s.cpu.is_some() {"Local LLM  /  CPU"} else {"Local LLM  /  Demo"}).strong().color(MINT));
+                    ui.label(RichText::new(if s.cpu.as_ref().is_some_and(|cpu| i >= cpu.demo_turns) {"Local LLM  /  CPU"} else {"Local LLM  /  Demo"}).strong().color(MINT));
                     ui.add(
                         egui::Label::new(if answer.is_empty() {
                             s.status()
@@ -316,24 +320,24 @@ impl App {
     }
     fn models(&mut self, ui: &mut Ui, s: &mut Session, now: Duration) {
         ui.heading("Models");
-        if s.cpu.is_some() {
+        let manage = !s.busy() && s.loaded.is_none() && s.transfer.is_none();
+        if !manage {
             hint(
                 ui,
-                "Files are verified before loading. Downloads are unavailable.",
+                "Finish the current operation and unload the model to manage files.",
+            );
+        } else if s.cpu.is_none() {
+            hint(
+                ui,
+                "Ctrl+D starts a demo. Download saves real weights from huggingface.co and enables CPU chat.",
             );
         } else {
             hint(
                 ui,
-                format!(
-                    "Ctrl+D downloads or resumes {} in this demo.",
-                    NAMES[self.selected]
-                ),
-            );
-            hint(
-                ui,
-                "Simulated downloads only. No files are written or fetched.",
+                "Download saves weights from huggingface.co. Files are verified before loading.",
             );
         }
+        self.downloads.notice(ui, self.prefs.locked);
         for (i, (name, publisher, size, purpose)) in MODELS_INFO.iter().enumerate() {
             ui.add_space(5.0);
             card().show(ui, |ui| {
@@ -344,41 +348,47 @@ impl App {
                     hint(ui, *size);
                 });
                 hint(ui, format!("{purpose}  ·  {publisher}  /  Q4_K_M"));
+                if manage {
+                    self.downloads.controls(ui, i, self.prefs.locked);
+                }
                 ui.horizontal_wrapped(|ui| match s.files[i] {
                     Install::Empty if s.cpu.is_some() => {
                         hint(ui, "Not installed");
                     }
                     Install::Empty | Install::Paused(_) => {
                         let title = if s.failure == Some(i) {
-                            "Retry"
+                            "Retry demo"
                         } else if let Install::Paused(p) = s.files[i] {
                             ui.label(format!("Paused {p}%"));
-                            "Resume"
+                            "Resume demo"
                         } else {
-                            "Download"
+                            "Try demo"
                         };
                         if ui
-                            .add_enabled(s.transfer.is_none() && !self.prefs.locked, primary(title))
+                            .add_enabled(
+                                s.transfer.is_none() && !self.downloads.busy(),
+                                primary(title),
+                            )
                             .clicked()
                         {
                             s.start(i, now);
-                        }
-                        if self.prefs.locked {
-                            hint(ui, "Unlock in Settings to simulate a download.");
                         }
                         if s.failure == Some(i) {
                             ui.label("Interrupted. Retry to continue.");
                         }
                     }
                     Install::Download(_) | Install::Checking => {
-                        ui.label("In progress");
+                        ui.label("Running demo");
                     }
                     Install::Ready => {
                         if s.loaded == Some(i) {
                             if ui.add_enabled(!s.busy(), Button::new("Unload")).clicked() {
                                 s.apply(Action::Unload, now);
                             }
-                        } else if ui.add_enabled(!s.busy(), primary("Load")).clicked() {
+                        } else if ui
+                            .add_enabled(!s.busy() && !self.downloads.busy(), primary("Load"))
+                            .clicked()
+                        {
                             s.apply(Action::Load(MODELS[i]), now);
                             self.selected = i;
                         }
@@ -398,17 +408,20 @@ impl App {
                             return;
                         }
                         if self.confirm == Some(i) {
-                            if ui.button("Confirm delete").clicked() {
+                            if ui.button("Confirm demo reset").clicked() {
                                 s.apply(Action::Delete(MODELS[i]), now);
                                 self.confirm = None;
                             }
                             if ui.button("Keep").clicked() {
                                 self.confirm = None;
                             }
-                        } else if ui.add_enabled(!s.busy(), Button::new("Delete")).clicked() {
+                        } else if ui
+                            .add_enabled(!s.busy(), Button::new("Reset demo"))
+                            .clicked()
+                        {
                             self.confirm = Some(i);
                         }
-                        hint(ui, "Verified");
+                        hint(ui, "Demo only");
                     }
                 });
             });
@@ -421,14 +434,17 @@ impl App {
                 ui,
                 "CPU only. Model presets set context and output limits. Decoding is greedy.",
             );
-            hint(
-                ui,
-                "History is session-only. Downloads and search are disabled.",
-            );
+            hint(ui, "History is session-only. Search is disabled.");
             hint(
                 ui,
                 "Idle models unload after two minutes without focus. Returning never reloads a model.",
             );
+            if ui
+                .checkbox(&mut self.prefs.locked, "Lock offline")
+                .changed()
+            {
+                self.downloads.request(Request::Lock(self.prefs.locked));
+            }
             return;
         }
         hint(
@@ -459,8 +475,11 @@ impl App {
         card().show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.strong("Privacy");
-            if ui.checkbox(&mut p.locked, "Lock offline").changed() && p.locked {
-                s.cancel();
+            if ui.checkbox(&mut p.locked, "Lock offline").changed() {
+                self.downloads.request(Request::Lock(p.locked));
+                if p.locked {
+                    s.cancel();
+                }
             }
             ui.checkbox(&mut p.history, "Save local history (preview only)");
             hint(ui, "No history is saved in this build.");
@@ -478,7 +497,10 @@ impl App {
             "Idle models unload after 2 minutes in the background. Wayland may only report focus loss, so an unfocused visible window also counts. Returning never reloads a model.",
         );
         if ui.button("Reset preferences").clicked() {
-            *p = Prefs::default();
+            *p = Prefs {
+                locked: p.locked,
+                ..Prefs::default()
+            };
         }
     }
 }
@@ -516,13 +538,28 @@ impl App {
         let mut s = shared.0.lock().unwrap();
         let now = self.start.elapsed();
         let before = s.deadline();
+        if let Some(status) = s.inventory.take() {
+            use local_llm_core::downloads::Local;
+            self.downloads.refresh(status);
+            if let Some(tx) = &self.downloads.tx {
+                let present = status
+                    .files
+                    .map(|file| matches!(file, Local::Present | Local::Verified));
+                if !present[self.selected]
+                    && let Some(i) = present.iter().position(|&ready| ready)
+                {
+                    self.selected = i;
+                }
+                s.attach(tx, present);
+            }
+        }
         for (index, key) in [Key::Num1, Key::Num2, Key::Num3].into_iter().enumerate() {
             if ui.ctx().input_mut(|i| i.consume_key(Modifiers::CTRL, key)) {
                 self.navigate(index);
             }
         }
         if self.tab == 1
-            && !self.prefs.locked
+            && !self.downloads.busy()
             && ui
                 .ctx()
                 .input_mut(|i| i.consume_key(Modifiers::CTRL, Key::D))
@@ -533,8 +570,10 @@ impl App {
             .ctx()
             .input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
-            if self.confirm.is_some() {
+            if self.downloads.dismiss() || self.confirm.is_some() {
                 self.confirm = None;
+            } else if self.downloads.busy() {
+                self.downloads.cancel();
             } else if s.busy() {
                 s.stop(now);
             } else {
@@ -561,7 +600,14 @@ impl App {
                     }
                 });
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Local only").color(MINT));
+                    ui.label(
+                        RichText::new(if self.prefs.locked || !self.downloads.status.permitted {
+                            "Local only"
+                        } else {
+                            "Offline chat"
+                        })
+                        .color(MINT),
+                    );
                     hint(
                         ui,
                         format!(
@@ -578,19 +624,14 @@ impl App {
                 if !s.note.is_empty() {
                     hint(ui, s.note);
                 }
+                self.downloads.banner(ui);
                 if let Some((i, _)) = s.transfer {
                     let status = match s.files[i] {
                         Install::Download(p) => format!("{p}%"),
                         _ => "Verifying…".into(),
                     };
                     ui.horizontal_wrapped(|ui| {
-                        hint(
-                            ui,
-                            format!(
-                                "{}  ·  huggingface.co/{}  ·  {status}",
-                                NAMES[i], MODELS_INFO[i].1
-                            ),
-                        );
+                        hint(ui, format!("{}  ·  Offline demo  ·  {status}", NAMES[i]));
                         if ui.button("Cancel").clicked() {
                             s.cancel();
                         }
@@ -616,7 +657,7 @@ impl App {
                     });
                 }
             });
-        let title = if s.transfer.is_some() {
+        let title = if s.transfer.is_some() || self.downloads.status.active.is_some() {
             "Downloading"
         } else if s.busy() {
             s.status()
@@ -662,7 +703,7 @@ mod tests {
     #[test]
     fn keyboard_flow_at_minimum_width() {
         let ctx = egui::Context::default();
-        let mut app = App::new(ctx.clone(), [false; 4]);
+        let mut app = App::new(ctx.clone());
         let frame = |app: &mut App, events| {
             let input = egui::RawInput {
                 events,

@@ -1,6 +1,6 @@
 //! Bounded text-only CPU protocol. Model identity travels separately from text.
 use super::{
-    Command, Id,
+    Command, Id, downloads,
     wire::{self, Direction, Message},
 };
 use serde::{Deserialize, Serialize};
@@ -68,6 +68,23 @@ impl Message for Request {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Client {
+    Cpu(Request),
+    Models(downloads::Request),
+}
+impl Message for Client {
+    const DIRECTION: Direction = Direction::Ui;
+    const MAX: usize = wire::PROMPT;
+    fn valid(&self, size: usize) -> bool {
+        match self {
+            Self::Cpu(request) => request.valid(size),
+            Self::Models(_) => size <= downloads::FRAME - 4,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
 pub struct ToWorker(pub Request);
 impl Message for ToWorker {
     const DIRECTION: Direction = Direction::ToInference;
@@ -104,7 +121,7 @@ impl<S: Serialize + AsRef<str>> Message for Reply<S> {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Notice {
-    Inventory([bool; 4]),
+    Inventory(downloads::Status),
     Worker(Id, Reply),
     Exited(Id, bool),
 }
@@ -113,6 +130,7 @@ impl Message for Notice {
     fn valid(&self, size: usize) -> bool {
         match self {
             Self::Worker(_, reply) => reply.valid(size),
+            Self::Inventory(_) => size <= downloads::FRAME - 4,
             _ => size <= wire::CONTROL,
         }
     }

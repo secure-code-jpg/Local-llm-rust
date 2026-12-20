@@ -50,6 +50,7 @@ with tempfile.TemporaryFile() as log:
         b"Verified Fast loaded in the offline worker",
         b"CPU test observed Stop",
         b"Stop, a second reply and confirmed exit passed",
+        b"Offline transfer refused after CPU unload",
     ):
         if milestone not in data:
             raise SystemExit(f"CPU test exit {result.returncode}, missing {milestone.decode()}")

@@ -41,7 +41,7 @@ mod files;
 mod models;
 mod state;
 
-pub use models::{Binding, Handoff, Models};
+pub use models::{Binding, Handoff, Models, Staged};
 pub use state::{ChatId, Settings, State, Transcript, Turn};
 
 use std::{env, fs::File, io, path::Path};

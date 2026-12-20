@@ -75,6 +75,31 @@ impl Dir {
         Ok(file)
     }
 
+    pub fn space(&self, needed: u64) -> io::Result<()> {
+        let stat = fs::fstatvfs(&self.0)?;
+        let free = stat
+            .f_bavail
+            .checked_mul(stat.f_frsize)
+            .ok_or(ErrorKind::InvalidData)?;
+        if free < needed {
+            return Err(ErrorKind::StorageFull.into());
+        }
+        Ok(())
+    }
+
+    pub fn append(&self, name: &str) -> io::Result<File> {
+        self.open(
+            name,
+            OFlags::RDWR | OFlags::APPEND | OFlags::NONBLOCK | OFlags::NOCTTY,
+        )
+    }
+
+    pub fn rename(&self, old: &str, new: &str) -> io::Result<()> {
+        self.exists(new)?;
+        fs::renameat(&self.0, old, &self.0, new)?;
+        self.0.sync_all()
+    }
+
     pub fn entries(&self) -> io::Result<fs::Dir> {
         Ok(fs::Dir::read_from(&self.0)?)
     }

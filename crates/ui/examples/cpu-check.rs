@@ -2,7 +2,8 @@
 #![forbid(unsafe_code)]
 use local_llm_core::{
     Action, Command, Event, Model, State, Worker,
-    cpu::{Finish, Notice, Reply, Request, send},
+    cpu::{Client, Finish, Notice, Reply, Request, send},
+    downloads::{Local, Problem, Request as ModelRequest},
     wire,
 };
 use std::{io, time::Duration};
@@ -17,16 +18,20 @@ fn main() -> io::Result<()> {
     let mut write = |command| {
         send(
             &mut io::stdout().lock(),
-            &Request {
+            &Client::Cpu(Request {
                 command,
                 history: Vec::new(),
-            },
+            }),
             &mut scratch,
         )
     };
+    let Notice::Inventory(status) = read()? else {
+        return Err(io::Error::other("expected inventory"));
+    };
+    assert!(!status.permitted);
     assert!(matches!(
-        read()?,
-        Notice::Inventory([true, false, false, false])
+        status.files,
+        [Local::Present, Local::Absent, Local::Absent, Local::Absent]
     ));
     eprintln!("CPU test received Fast inventory");
     let mut state = State::new(false);
@@ -93,5 +98,20 @@ fn main() -> io::Result<()> {
     write(state.apply(now, Action::Unload).engine.unwrap())?;
     assert!(matches!(read()?,Notice::Exited(g,false) if g==generation));
     eprintln!("Stop, a second reply and confirmed exit passed");
+    // After teardown the same pipes must handle model controls, still offline.
+    send(
+        &mut io::stdout().lock(),
+        &Client::Models(ModelRequest::Download {
+            revision: status.revision,
+            model: Model::Fast,
+            offset: 0,
+        }),
+        &mut scratch,
+    )?;
+    assert!(
+        matches!(read()?, Notice::Inventory(next) if next.problem == Some(Problem::Offline)
+        && next.active.is_none() && next.files == status.files)
+    );
+    eprintln!("Offline transfer refused after CPU unload");
     Ok(())
 }

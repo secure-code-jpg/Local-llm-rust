@@ -9,7 +9,7 @@
 | 03 | State machine | Verified | [L1–L3](crates/core/tests/lifecycle.rs) and [frame tests](crates/core/tests/wire.rs) |
 | 04 | UI | In progress | Mock flow passed in egui. Sway workspace test remains unverified. |
 | 05 | Catalog and storage | In progress | M1–M3 and the Fast handoff passed. Check rejection of a substituted bind and exit before deletion. |
-| 06 | Downloads | Pending | Transfer tests and verified artifact |
+| 06 | Downloads | In progress | Fast digest confirmed independently. Verify installed transfer, cancellation and offline restart. |
 | 07 | CPU | Verified | [Installed Fast, Stop and unload](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50301054248) and [UI retry test](crates/ui/src/live.rs) |
 | 08 | Vulkan | Pending | Real offload and fallback |
 | 09 | Memory recovery | Pending | Background timer, worker exit, repeated measurements |
@@ -19,11 +19,18 @@
 
 ## Step 07 · 2026-12-20 · [PR #6](https://github.com/secure-code-jpg/Local-llm-rust/pull/6)
 
-- Added a separate CPU-only worker, bounded UI and supervisor pipes, descriptor verification, reviewed text templates, context budgeting, UTF-8 streaming and cancellation. Empty stores retain the simulator. No download or search path was added to the app.
+- Added a separate CPU-only worker, bounded UI and supervisor pipes, descriptor verification, reviewed text templates, context budgeting, UTF-8 streaming and cancellation. Empty stores retain the simulator. Integrated the Step 06 download controls after PR #5 landed. The supervisor prevents model mutation during inference, and the offline lock stays available in CPU mode. Search remains disabled.
 - [Flatpak CI](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50301129253) passed workspace checks, all four template fixtures, context and split-output tests, isolation probes and the packaged Wayland preview.
 - [Disposable test at `47575db`](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50301054248) verified only the pinned Fast weights. With networking revoked, the packaged supervisor and CPU worker loaded the read-only model, streamed visible text, honored Stop, completed another reply and confirmed exit. A test client replaced the window.
 - The focused UI session test passed locally. It injects a failed load, retries without replaying the failed turn and checks recovery after worker loss during generation.
 - Next, verify interactive streaming and Stop on a physical Wayland desktop. Other weights, native prefill cancellation timing and physical hardware performance remain unverified.
+
+## Step 06 · 2026-12-18 · `step-06/downloads`
+
+- **Delivered.** Download, Cancel, Resume, Restart and Delete file use supervisor-owned private storage. Ctrl+D and Try demo stay synthetic. Each approved transfer gets a fresh helper, no display or model mount, one pinned destination flow and bounded pipes. No new Flatpak grants.
+- **Checks.** Rustfmt, workspace Clippy, proof Clippy and 21 tests across the four changed application packages passed. Synthetic checks cover status and range errors, mixed DNS answers, redirect limits, cancellation, validator changes, truncated and corrupt input and preservation of an existing model. The two 64 KiB streaming buffers bound application payload storage independently of file size. No model parsing or GPU work.
+- **Authorized probe.** All four immutable Hub routes redirected to `us.aws.cdn.hf.co`. A separate isolated client streamed Fast once and discarded it. All 532,517,120 bytes and the SHA-256 matched the catalog. The test used the cloud transport, so it does not establish installed helper behavior. No signed URLs or weights were retained.
+- **Next.** Complete N1–N4 on the installed Flatpak, including interrupted transfer, cancellation during DNS, resume, denial under the network override and an offline restart with the verified file. The [first installed cancellation check](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50300952988) caught a helper surviving launcher-only termination. Target the portal-created group and require both exit and byte-pipe closure. Keep the separate Step 04 and Step 05 checks open.
 
 ## Step 04 · 2026-12-18
 

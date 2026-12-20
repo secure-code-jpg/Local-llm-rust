@@ -21,7 +21,9 @@ Run `packaging/check.sh` after staging dependencies. The egui test sends keyboar
 
 On a disposable CI runner, install the preview and run `packaging/focus.sh` with Sway and wtype available. The test starts its own headless compositor, enters a synthetic prompt, observes streaming and switches workspaces for 123 seconds. It checks the fixed window status on return. Do not send automation input to a personal session.
 
-For a manual check, start a simulated transfer, click Simulate interruption, then Retry. Turn on Lock offline while it resumes and check that progress pauses. Turning the lock off should leave the transfer paused until Resume. Check the visible unfocused case and minimize and restore on your desktop.
+For a manual check, start a simulated transfer, click Simulate interruption, then Retry demo. Turn on Lock offline while it resumes and check that progress pauses. Turning the lock off should leave the transfer paused until Resume demo. Check the visible unfocused case and minimize and restore on your desktop.
+
+For a live test only with specific authorization, select Fast → Download. Confirm the visible destination and the supervisor’s verified status. Quit, relaunch with `--unshare=network` and check that Models shows the file on disk and disables Download. Check the exact digest independently against the catalog. Use only synthetic fixtures for default tests.
 
 ## Installed isolation checks
 
@@ -35,7 +37,7 @@ packaging/proof.sh target/debug/supervisor
 
 The test build uses a separate `io.github.secure_code_jpg.LocalLlm.Proof` installation with the same three grants. It uses synthetic files, one local TCP listener on 127.0.0.1 port 38567 and a temporary user override scoped to the proof ID. The driver refuses an existing override. Discard the test account afterward.
 
-The installed checks exercise the real Flatpak portal, not a mock. They test the UI and worker profiles with dummy binaries. The B1 test separately runs the release UI. A headless run can verify the DRI grant and deny display access to a GPU worker. Validate device access, driver behavior and actual offload on hardware before enabling Vulkan. No external DNS query, prompt, model or search provider is involved.
+The installed checks exercise the real Flatpak portal, not a mock. They test the UI and worker profiles with dummy binaries. The proof also cancels a waiting transfer via SpawnSignal and checks its exit and closed byte pipe. B1 separately checks release UI startup and refusal of direct helper launch. A headless run can verify the DRI grant and deny display access to a GPU worker. Validate device access, driver behavior and actual offload on hardware before enabling Vulkan. No external DNS query, prompt, model or search provider is involved.
 
 ## Build and containment
 
@@ -96,4 +98,4 @@ Use an independent host-side observer and controlled DNS/HTTP fixtures for negat
 
 ## CPU reference
 
-For an explicitly authorized live test only, dispatch the Flatpak workflow on a GitHub-hosted runner with `fast_fixture` selected. Ordinary PRs and default dispatches remain model-free. After the installed preview checks, the test replaces the UI with a disposable client of the same private pipes, retaining the packaged supervisor and CPU worker. It stages only the pinned Fast GGUF after independent size and SHA-256 checks and launches with `--unshare=network`. Require a visible response, Stop during decode, another completed reply and confirmed unload. No weights, signed links or response text are published. The keyboard and physical CPU measurements are separate checks.
+For an explicitly authorized live test only, dispatch the Flatpak workflow on a GitHub-hosted runner with `fast_fixture` selected. Ordinary PRs and default dispatches remain model-free. After the installed preview checks, the test replaces the UI with a disposable client of the same private pipes, retaining the packaged supervisor and CPU worker. It stages only the pinned Fast GGUF after independent size and SHA-256 checks and launches with `--unshare=network`. Require a visible response, Stop during decode, another completed reply and confirmed unload. Check that the same supervisor then refuses a Fast download while offline. No weights, signed links or response text are published. The keyboard and physical CPU measurements are separate checks.

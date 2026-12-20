@@ -2,6 +2,7 @@
 
 //! Deterministic supervisor decisions. Only the adapter owns clocks, pipes and processes.
 pub mod cpu;
+pub mod downloads;
 mod network;
 pub mod wire;
 
