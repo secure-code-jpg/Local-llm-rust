@@ -1,6 +1,6 @@
 # Progress
 
-**3 of 12 steps verified.** Step 07 adds a CPU worker for pre-provisioned catalog files. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
+**4 of 12 steps verified.** The installed CPU worker answered offline using the verified Fast model. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
@@ -8,20 +8,22 @@
 | 02 | Isolation | Verified | [Installed supervisor and synthetic worker checks](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181758792) |
 | 03 | State machine | Verified | [L1–L3](crates/core/tests/lifecycle.rs) and [frame tests](crates/core/tests/wire.rs) |
 | 04 | UI | In progress | Mock flow passed in egui. Sway workspace test remains unverified. |
-| 05 | Catalog and storage | In progress | M1–M3 pass locally. Confirm the read-only handoff inside the sandbox. |
+| 05 | Catalog and storage | In progress | M1–M3 and the Fast handoff passed. Check rejection of a substituted bind and exit before deletion. |
 | 06 | Downloads | Pending | Transfer tests and verified artifact |
-| 07 | CPU | In progress | Verify the installed offline Fast worker, Stop and recovery |
+| 07 | CPU | Verified | [Installed Fast, Stop and unload](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50301054248) and [UI retry test](crates/ui/src/live.rs) |
 | 08 | Vulkan | Pending | Real offload and fallback |
 | 09 | Memory recovery | Pending | Background timer, worker exit, repeated measurements |
 | 10 | SearXNG | Pending | One-request capture and hostile-result tests |
 | 11 | Security and performance | Pending | Review and sanitized measurements |
 | 12 | Packaging | Pending | Reproducible install and release checklist |
 
-## Step 07 · 2026-12-18 · step-07/cpu-inference
+## Step 07 · 2026-12-20 · [PR #6](https://github.com/secure-code-jpg/Local-llm-rust/pull/6)
 
 - Added a separate CPU-only worker, bounded UI and supervisor pipes, descriptor verification, reviewed text templates, context budgeting, UTF-8 streaming and cancellation. Empty stores retain the simulator. No download or search path was added to the app.
-- Built the pinned CPU library and linked the worker locally. Frozen workspace Clippy and the template, budget and split-output tests passed. The development host lacks Flatpak.
-- Next, run the [disposable CPU test](docs/TESTING.md#cpu-reference) with networking revoked. Verify an installed Fast reply after Stop. Other weights and physical hardware performance remain unverified.
+- [Flatpak CI](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50301129253) passed workspace checks, all four template fixtures, context and split-output tests, isolation probes and the packaged Wayland preview.
+- [Disposable test at `47575db`](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50301054248) verified only the pinned Fast weights. With networking revoked, the packaged supervisor and CPU worker loaded the read-only model, streamed visible text, honored Stop, completed another reply and confirmed exit. A test client replaced the window.
+- The focused UI session test passed locally. It injects a failed load, retries without replaying the failed turn and checks recovery after worker loss during generation.
+- Next, verify interactive streaming and Stop on a physical Wayland desktop. Other weights, native prefill cancellation timing and physical hardware performance remain unverified.
 
 ## Step 04 · 2026-12-18
 
