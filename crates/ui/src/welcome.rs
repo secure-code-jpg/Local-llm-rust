@@ -92,7 +92,7 @@ impl App {
         let session: Shared = Arc::default();
         let shared = session.clone();
         let start = Instant::now();
-        // A single sleeper owns all idle and simulated deadlines. No token queue, frame
+        // This sleeper only runs simulator deadlines. No token queue, frame
         // polling or renderer dependency. Never call egui with the mutex held.
         std::thread::spawn(move || {
             let (lock, wake) = &*shared;
@@ -222,7 +222,7 @@ impl App {
                 }
                 ui.horizontal_wrapped(|ui| {
                     if s.busy() {
-                        if ui.button("Stop  ·  Esc").clicked() {
+                        if !s.blocked() && ui.button("Stop  ·  Esc").clicked() {
                             s.stop(now);
                         }
                     } else if !ready {
@@ -535,7 +535,9 @@ impl eframe::App for App {
             let mut s = self.session.0.lock().unwrap();
             if s.background == focus {
                 s.focus(focus, self.start.elapsed());
-                self.session.1.notify_one();
+                if s.cpu.is_none() {
+                    self.session.1.notify_one();
+                }
             }
         }
     }
@@ -645,7 +647,7 @@ impl App {
                         let mode = if s.cpu.is_some() { "Local" } else { "Demo" };
                         hint(ui, format!("{mode}  /  {model}  /  {}", s.status()));
                     }
-                    if s.busy() && self.tab != 0 && ui.button("Stop").clicked() {
+                    if s.busy() && !s.blocked() && self.tab != 0 && ui.button("Stop").clicked() {
                         s.stop(now);
                     }
                 });

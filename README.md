@@ -2,7 +2,7 @@
 
 A small, local chat client for Linux, planned with Codex. The design uses Rust and egui on Wayland, with llama.cpp for inference and Vulkan for GPU acceleration. Flatpak is the only distribution target.
 
-**Step 08 · Local chat with optional Intel Vulkan.** Choose **Download** in Models to save a pinned GGUF from Hugging Face. Select an installed model in Chat and send a message to load it in an isolated offline worker. Esc stops generation. Chat stays in memory. No weights are bundled, nothing downloads on launch and web search is disabled. Use Flatpak 1.18.6 with the v8 spawn portal. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
+**Step 09 · Background unload and model switching.** Choose **Download** in Models to save a pinned GGUF from Hugging Face. Select an installed model in Chat and send a message to load it in an isolated offline worker. Esc stops generation. Chat stays in memory. No weights are bundled, nothing downloads on launch and web search is disabled. Use Flatpak 1.18.6 with the v8 spawn portal. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
 
 ## Download a model
 
@@ -37,7 +37,7 @@ CPU mode uses preset context and response limits, greedy decoding and up to eigh
 2. In **Chat**, select a model and send a message. The first request loads it. Answers stream locally. Stop a response or unload the model at any time.
 3. Leave the window in the background for two idle minutes and the model process exits. The conversation stays available. Returning to the window alone does not reload the model.
 
-A running answer can finish in the background. Its two minutes start after completion or cancellation. Wayland does not reliably report minimization, so an unfocused window can also qualify. See [lifecycle and memory](docs/ARCHITECTURE.md#idle-unload).
+A running answer can finish in the background. Its two minutes start after completion or cancellation. The supervisor counts time spent asleep and checks the deadline on resume. Switching waits for the old worker to exit. If exit cannot be confirmed, model controls stay disabled so you can copy the chat before closing. Wayland does not reliably report minimization, so an unfocused window can also qualify. See [lifecycle and memory](docs/ARCHITECTURE.md#idle-unload).
 
 ## Model choices
 

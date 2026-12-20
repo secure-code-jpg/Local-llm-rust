@@ -54,6 +54,18 @@ fn compatible(version: u32, unix_fds: bool) -> Result<()> {
     Ok(())
 }
 
+fn confirm_closed(output: &std::io::PipeReader, timeout: std::time::Duration) -> Result<()> {
+    use rustix::event::{PollFd, PollFlags, poll};
+    // POLLHUP also works with unread bytes or a blocked response reader.
+    let mut fds = [PollFd::new(output, PollFlags::empty())];
+    let limit = timeout.try_into().map_err(|_| "exit deadline")?;
+    poll(&mut fds, Some(&limit)).map_err(|_| "exit pipe unavailable")?;
+    if !fds[0].revents().contains(PollFlags::HUP) {
+        return Err("worker pipe still open");
+    }
+    Ok(())
+}
+
 pub struct Portal {
     connection: DBusConnection,
     exits: Rc<RefCell<BTreeMap<u32, Option<u32>>>>,
@@ -226,34 +238,43 @@ impl Portal {
         Ok(pid)
     }
 
-    #[cfg(not(feature = "proof"))]
-    pub fn reap_inference(&self, pid: u32) -> Result<()> {
+    // The launcher can exit before the sandboxed worker. Require both the
+    // matching portal exit and closure of all writers on this attempt's pipe.
+    pub fn reap_inference(&self, pid: u32, output: &std::io::PipeReader) -> Result<u32> {
         use std::time::{Duration, Instant};
         let start = Instant::now();
-        // Wake only while draining an explicitly closed worker. Never signal a
-        // host PID or allow a replacement before a matching SpawnExited.
-        let timer = glib::timeout_add_local(Duration::from_secs(1), || glib::ControlFlow::Continue);
-        let mut next = 2;
-        let result = (|| loop {
-            if self.take_exit(pid)?.is_some() {
-                break Ok(());
+        let context = glib::MainContext::default();
+        for (seconds, signal) in [(2, Some(15)), (3, Some(9)), (6, None)] {
+            let deadline = start + Duration::from_secs(seconds);
+            loop {
+                context.iteration(false);
+                if let Some(status) = self.take_exit(pid)? {
+                    confirm_closed(
+                        output,
+                        (start + Duration::from_secs(6)).saturating_duration_since(Instant::now()),
+                    )?;
+                    return Ok(status);
+                }
+                let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+                    break;
+                };
+                let timer = glib::timeout_source_new(
+                    left.max(Duration::from_millis(1)),
+                    None,
+                    glib::Priority::DEFAULT,
+                    || glib::ControlFlow::Break,
+                );
+                timer.attach(Some(&context));
+                context.iteration(true);
+                timer.destroy();
             }
-            let elapsed = start.elapsed().as_secs();
-            if elapsed >= 6 || self.connection.is_closed() {
-                break Err("worker exit unconfirmed");
-            }
-            if elapsed >= next && next <= 3 {
-                let signal = if next == 2 { 15u32 } else { 9u32 };
+            if let Some(signal) = signal {
                 self.signal_group(pid, signal)?;
-                next += 1;
             }
-            glib::MainContext::default().iteration(true);
-        })();
-        timer.remove();
-        result
+        }
+        Err("worker exit unconfirmed")
     }
 
-    #[cfg(not(feature = "proof"))]
     pub fn take_exit(&self, pid: u32) -> Result<Option<u32>> {
         if self.connection.is_closed() {
             return Err("lost portal");
@@ -348,5 +369,18 @@ mod tests {
         assert!(flags(Role::Transfer, true, true).is_err());
         assert!(flags(Role::Cpu, true, false).is_err());
         assert!(flags(Role::Ui, true, true).is_err());
+    }
+
+    #[test]
+    fn launcher_exit_alone_does_not_release_the_worker_slot() {
+        use std::{
+            io::{Write, pipe},
+            time::Duration,
+        };
+        let (reader, mut writer) = pipe().unwrap();
+        writer.write_all(b"late reply").unwrap();
+        assert!(confirm_closed(&reader, Duration::ZERO).is_err());
+        drop(writer);
+        assert!(confirm_closed(&reader, Duration::ZERO).is_ok());
     }
 }

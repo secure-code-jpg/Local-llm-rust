@@ -20,6 +20,7 @@ pub struct Cpu {
     turn: Option<Id>,
     stopping: bool,
     closing: bool,
+    pub blocked: bool,
     complete: [bool; 32],
     pub demo_turns: usize,
     pub vulkan: bool,
@@ -27,12 +28,23 @@ pub struct Cpu {
 }
 
 impl Cpu {
+    pub fn background(&self, hidden: bool) {
+        if let Some(id) = self.generation
+            && !self.closing
+            && self.tx.try_send(Client::Background(id, hidden)).is_err()
+        {
+            std::process::exit(1);
+        }
+    }
+
     pub fn awaiting_load(&self) -> bool {
         self.turn.is_none() && (self.loading.is_some() || self.closing)
     }
 
     pub fn status(&self) -> Option<&'static str> {
-        if self.closing {
+        if self.blocked {
+            Some("Worker exit unconfirmed")
+        } else if self.closing {
             Some("Unloading…")
         } else if self.stopping {
             Some("Stopping…")
@@ -78,6 +90,7 @@ impl Cpu {
                 history.reverse();
             }
             Command::Stop { .. } => self.stopping = true,
+            Command::Shutdown(_) if self.closing => return,
             Command::Shutdown(_) => self.closing = true,
         }
         let vulkan = self.vulkan && matches!(command, Command::Load { .. });
@@ -121,6 +134,7 @@ impl Session {
             turn: None,
             stopping: false,
             closing: false,
+            blocked: false,
             complete: [false; 32],
         });
     }
@@ -176,6 +190,25 @@ impl Session {
                     _ => return,
                 };
                 Event::Worker(g, worker)
+            }
+            Notice::ExitUnconfirmed(g) if cpu.generation == Some(g) => {
+                cpu.closing = true;
+                cpu.blocked = true;
+                self.note = "Model controls are disabled. Copy any chat you need before closing the window.";
+                return;
+            }
+            Notice::IdleExpired(g) if cpu.generation == Some(g) && !cpu.closing => {
+                // Expiry can race a foreground Send still in the control pipe.
+                // Never replay an unacknowledged request.
+                if cpu.turn.is_some()
+                    && let Some((_, answer)) = self.turns.last_mut()
+                {
+                    answer.push_str("Model unloaded. Send again when ready.");
+                }
+                self.unloaded = true;
+                cpu.closing = true;
+                // Put the core into Closing without echoing a second shutdown.
+                local_llm_core::Action::Unload.into()
             }
             Notice::Exited(g, failed) if cpu.generation == Some(g) => {
                 self.loaded = None;
@@ -239,7 +272,6 @@ pub fn connect(
             }
             let repaint = !s.background;
             drop(s);
-            shared.1.notify_one();
             if repaint {
                 ctx.request_repaint();
             }
@@ -302,5 +334,89 @@ fn failed_load_allows_retry_without_replaying_the_failed_turn() {
     assert!(!session.busy() && session.loaded.is_none());
     assert_eq!(session.turns[1].1, "partial");
     assert!(!session.cpu.as_ref().unwrap().vulkan);
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn background_recovery_and_switches_keep_only_complete_turns() {
+    use crate::demo::MODELS;
+    let (tx, rx) = mpsc::sync_channel(4);
+    let mut s = Session::default();
+    s.attach(&tx, [true; 4]);
+    let receive = || {
+        let Client::Cpu(req) = rx.try_recv().unwrap() else {
+            panic!("expected command")
+        };
+        req
+    };
+    let mut now = Duration::ZERO;
+    let mut prior = None;
+    for (index, model) in MODELS.into_iter().enumerate() {
+        assert!(s.send(index, &mut "question".into(), now));
+        if let Some(old) = prior {
+            assert_eq!(receive().command, Command::Shutdown(old));
+            assert!(rx.try_recv().is_err());
+            s.notice(Notice::Exited(old, false), now);
+        }
+        let Command::Load {
+            generation,
+            model: loaded,
+        } = receive().command
+        else {
+            panic!("load")
+        };
+        assert_eq!(loaded, model);
+        s.notice(
+            Notice::Worker(
+                generation,
+                Reply::Ready(Placement {
+                    gpu_layers: 0,
+                    layers: 25,
+                    context: 2048,
+                }),
+            ),
+            now,
+        );
+        let req = receive();
+        assert_eq!(req.history, s.turns[..index]);
+        let Command::Run { turn, .. } = req.command else {
+            panic!("run")
+        };
+        s.focus(false, now);
+        assert!(matches!(rx.try_recv(), Ok(Client::Background(g, true)) if g == generation));
+        now += Duration::from_secs(180);
+        s.tick(now);
+        assert!(rx.try_recv().is_err());
+        let done = now;
+        s.notice(
+            Notice::Worker(generation, Reply::Text(turn, "answer".into())),
+            done,
+        );
+        s.notice(
+            Notice::Worker(generation, Reply::Done(turn, Finish::Complete)),
+            done,
+        );
+        assert!(s.deadline().is_none());
+        if index % 2 == 0 {
+            now += Duration::from_secs(120);
+            s.notice(Notice::IdleExpired(generation), now);
+            s.focus(true, now);
+            assert!(s.busy());
+            s.notice(Notice::Exited(generation, false), now);
+            assert!(s.unloaded && s.loaded.is_none() && rx.try_recv().is_err());
+            prior = None;
+        } else {
+            s.focus(true, done);
+            assert!(matches!(rx.try_recv(), Ok(Client::Background(g, false)) if g == generation));
+            prior = Some(generation);
+        }
+    }
+    s.apply(local_llm_core::Action::Unload, now);
+    let Command::Shutdown(id) = receive().command else {
+        panic!("shutdown")
+    };
+    s.notice(Notice::ExitUnconfirmed(id), now);
+    assert!(s.blocked() && !s.send(0, &mut "new".into(), now));
+    assert_eq!(s.turns.len(), 4);
     assert!(rx.try_recv().is_err());
 }

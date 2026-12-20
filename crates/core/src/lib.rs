@@ -12,6 +12,8 @@ use std::{borrow::Cow, time::Duration};
 use network::Network;
 pub use network::{Job, NetworkCommand, Review, Transfer};
 
+pub const BACKGROUND_IDLE: Duration = Duration::from_secs(120);
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Model {
@@ -237,9 +239,7 @@ impl State {
         if !self.background || self.network.searching() {
             self.idle = None;
         } else if self.idle.is_none() {
-            if let (Some(at), Ok(serial)) =
-                (now.checked_add(Duration::from_secs(120)), self.next_id())
-            {
+            if let (Some(at), Ok(serial)) = (now.checked_add(BACKGROUND_IDLE), self.next_id()) {
                 self.idle = Some(Timer {
                     owner: id,
                     serial,

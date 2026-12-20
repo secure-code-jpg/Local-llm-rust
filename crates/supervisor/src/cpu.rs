@@ -1,8 +1,8 @@
 //! A single supervisor owner serializes loads and exits. Bounded pipe threads
 //! keep slow readers out of cancellation and exit handling.
-use super::{Session, Signal};
+use super::{Session, Signal, idle::Alarm};
 use local_llm_core::{
-    Command, Id, Model,
+    BACKGROUND_IDLE, Command, Id, Model,
     cpu::{ANSWER, Attempt, Notice, Reply, ToWorker, send},
     downloads::Request,
     wire,
@@ -51,6 +51,7 @@ impl Session<'_> {
         model: Model,
         vulkan: bool,
     ) -> Result<()> {
+        self.background = false;
         let result = match models.verify(model, || self.cancel_load.load(Ordering::Acquire)) {
             Ok(mut lease) => {
                 let mut attempt = if vulkan {
@@ -84,7 +85,6 @@ impl Session<'_> {
             return Ok(());
         }
         let failed = matches!(result, End::Failed) && !self.cancel_load.load(Ordering::Acquire);
-        self.cancel_load.store(false, Ordering::Release);
         self.output
             .try_send(Notice::Exited(id, failed))
             .map_err(|_| "UI stalled")
@@ -96,6 +96,7 @@ impl Session<'_> {
         let Ok(fd) = lease.exposure() else {
             return Ok(End::Failed);
         };
+        let exit_pipe = source.try_clone().map_err(|_| "exit pipe")?;
         let role = if attempt == Attempt::Cpu {
             Role::Cpu
         } else {
@@ -129,8 +130,40 @@ impl Session<'_> {
             drop(sink);
             End::Failed
         };
-        self.portal.reap_inference(pid)?;
+        if let Err(error) = self.portal.reap_inference(pid, &exit_pipe) {
+            if matches!(result, End::Quit | End::Invalid) {
+                return Err(error);
+            }
+            // Keep the handoff and store lock until the user closes the
+            // window. No replacement, file operation or transfer is safe.
+            self.output
+                .try_send(Notice::ExitUnconfirmed(id))
+                .map_err(|_| "UI stalled")?;
+            loop {
+                match self.events.recv() {
+                    Ok(Signal::Closed) => return Ok(End::Quit),
+                    Ok(Signal::Invalid) | Err(_) => return Err(error),
+                    _ => (),
+                }
+            }
+        }
+        if let Some(alarm) = &mut self.alarm {
+            alarm.cancel()?;
+        }
         Ok(result)
+    }
+
+    fn idle(&mut self, ready: bool) -> Result<()> {
+        if ready && self.background {
+            let alarm = match &mut self.alarm {
+                Some(alarm) => alarm,
+                slot => slot.insert(Alarm::new(self.sender.clone())?),
+            };
+            alarm.arm(BACKGROUND_IDLE)?;
+        } else if let Some(alarm) = &mut self.alarm {
+            alarm.cancel()?;
+        }
+        Ok(())
     }
 
     fn drive(
@@ -169,7 +202,24 @@ impl Session<'_> {
             } else {
                 self.events.recv().map_err(|_| "disconnected")?
             };
+            // Check before accepting a refocus, including immediately after
+            // resume. Never interrupt a load, reply or pending Stop.
+            if ready
+                && active.is_none()
+                && self.background
+                && self.alarm.as_ref().is_some_and(Alarm::expired)
+                && !matches!(event, Signal::Closed | Signal::Invalid | Signal::Ui(_))
+            {
+                self.output
+                    .try_send(Notice::IdleExpired(id))
+                    .map_err(|_| "UI stalled")?;
+                return Ok(End::Closed);
+            }
             match event {
+                Signal::Background(g, hidden) if g == id => {
+                    self.background = hidden;
+                    self.idle(ready && active.is_none())?;
+                }
                 Signal::Closed => return Ok(End::Quit),
                 Signal::Lost(g, a) if (g, a) == (id, attempt) => return Ok(lost()),
                 Signal::Ui(Request::Lock(locked)) => self.lock(locked),
@@ -180,6 +230,7 @@ impl Session<'_> {
                         Command::Run {
                             generation, turn, ..
                         } if generation == id && ready && active.is_none() && turn > last_turn => {
+                            self.idle(false)?;
                             last_turn = turn;
                             trimmed = false;
                             active = Some(turn);
@@ -216,6 +267,7 @@ impl Session<'_> {
                             lease.exposure().map_err(|_| "model changed")?;
                             ready = true;
                             deadline = None;
+                            self.idle(true)?;
                         }
                         Reply::Text(turn, text) if active == Some(*turn) => {
                             remaining = remaining.checked_sub(text.len()).ok_or("output limit")?;
@@ -228,6 +280,7 @@ impl Session<'_> {
                             active = None;
                             stopping = false;
                             deadline = None;
+                            self.idle(true)?;
                         }
                         _ => return Err("invalid worker response"),
                     }

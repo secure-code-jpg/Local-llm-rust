@@ -2,6 +2,8 @@
 //! payload bytes. UI cancellation and portal exits never wait on disk or HTTP.
 #[path = "cpu.rs"]
 mod cpu;
+#[path = "idle.rs"]
+mod idle;
 
 use crate::Portal;
 use gio::glib;
@@ -31,6 +33,8 @@ const EXIT: Duration = Duration::from_secs(3);
 enum Signal {
     Ui(Request),
     Cpu(CpuRequest),
+    Background(Id, bool),
+    Wake,
     Output(Id, Attempt, Reply),
     Lost(Id, Attempt),
     Closed,
@@ -73,6 +77,8 @@ struct Session<'a> {
     portal: &'a Portal,
     core: State,
     status: Status,
+    alarm: Option<idle::Alarm>,
+    background: bool,
     locked: bool,
     closed: bool,
     output: SyncSender<Notice>,
@@ -113,7 +119,9 @@ impl Session<'_> {
                     continue;
                 }
                 // Only stale data or cancellation may trail a confirmed exit.
-                Signal::Output(..)
+                Signal::Background(..)
+                | Signal::Wake
+                | Signal::Output(..)
                 | Signal::Lost(..)
                 | Signal::Cpu(CpuRequest {
                     command: Command::Stop { .. } | Command::Shutdown(_),
@@ -387,9 +395,14 @@ pub fn run(portal: &Portal, store: Store) -> Result<()> {
         loop {
             match wire::read::<Client>(&mut reader, &mut scratch) {
                 Ok(Client::Models(request)) => notify(&tx, Signal::Ui(request)),
+                Ok(Client::Background(id, hidden)) => notify(&tx, Signal::Background(id, hidden)),
                 Ok(Client::Cpu(request)) => {
-                    if matches!(request.command, Command::Shutdown(_)) {
-                        cancel.store(true, Ordering::Release);
+                    match request.command {
+                        // A late shutdown racing idle expiry belongs to the
+                        // old generation. Reset only on the next ordered Load.
+                        Command::Load { .. } => cancel.store(false, Ordering::Release),
+                        Command::Shutdown(_) => cancel.store(true, Ordering::Release),
+                        _ => (),
                     }
                     notify(&tx, Signal::Cpu(request));
                 }
@@ -419,6 +432,8 @@ pub fn run(portal: &Portal, store: Store) -> Result<()> {
             sizes: MODELS.map(|m| artifact(m).bytes),
             ..Status::default()
         },
+        alarm: None,
+        background: false,
         locked: false,
         closed: false,
         core: State::new(permitted),

@@ -124,7 +124,13 @@ The supervisor sends a four-entry inventory without hashing on startup. For an i
 
 Each worker opens the read-only bind at the fixed catalog location, compares the supervisor's inode, device, length and timestamps and gives llama.cpp the open descriptor via procfs. The supervisor rechecks its handoff before relaying readiness. The worker evaluates at most 256 tokens per batch and uses a native atomic abort callback. The inference thread alone owns the model, context, batch and sampler.
 
-A request carries at most 32 KiB of previous complete visible turns. The tokenizer fits the newest pairs after reserving the full response allowance. A 64 KiB answer ceiling applies in addition to the preset token limit. Partial, failed and stopped turns stay out of future requests. UI focus and idle expiry still use the Step 04 sleeper pending Step 09.
+A request carries at most 32 KiB of previous complete visible turns. The tokenizer fits the newest pairs after reserving the full response allowance. A 64 KiB answer ceiling applies in addition to the preset token limit. Partial, failed and stopped turns stay out of future requests. The Step 04 sleeper handles only the simulator.
+
+## Step 09 worker lifetime
+
+The UI sends focus changes tagged with the current generation. A background load also reports the initial focus state. The supervisor arms one absolute Linux `CLOCK_BOOTTIME` timer when a background worker is ready and idle. A single blocking reader created on first use wakes the supervisor on expiry. It holds no worker descriptors. Returning early or starting work disarms the timer. A wake only prompts a check against the current deadline, so a stale wake cannot close a replacement. No UI repaint or timer polling is needed.
+
+On expiry the supervisor tells the UI to enter the closing state and closes the worker input. The same teardown path covers manual unload, switching, failure, fallback and UI loss. Two seconds of grace precede group termination, followed by a kill after another second if needed. Require both the matching portal exit and a hangup on the attempt’s output pipe within six seconds. If confirmation fails, keep the store locked and the conversation readable until the user closes the window. A foreground Send racing expiry is never replayed automatically.
 
 ## Step 08 Vulkan fitting
 

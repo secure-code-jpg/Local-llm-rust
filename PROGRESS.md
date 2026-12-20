@@ -1,6 +1,6 @@
 # Progress
 
-**4 of 13 steps verified.** Step 08 adds optional Intel Vulkan. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
+**4 of 13 steps verified.** Step 09 moves live idle unloading to the supervisor. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
@@ -12,11 +12,18 @@
 | 06 | Downloads | In progress | Fast digest confirmed independently. Verify installed transfer, cancellation and offline restart. |
 | 07 | CPU | Verified | [Installed Fast, Stop and unload](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50301054248) and [UI retry test](crates/ui/src/live.rs) |
 | 08 | Vulkan | Implemented | [Flatpak CI](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50657253396) passed. Hardware validation is Step 10. |
-| 09 | Memory recovery | Pending | Background timer, worker exit, repeated measurements |
+| 09 | Memory recovery | In progress | Installed watchdog proof and [Step 10 residency and idle checks](docs/TESTING.md#intel-hardware-checks) |
 | 10 | Intel hardware validation | Pending | [G1–G3](docs/TESTING.md#intel-hardware-checks) and P1–P3 on the owner’s Wayland desktop |
 | 11 | SearXNG | Pending | One-request capture and hostile-result tests |
 | 12 | Security and performance | Pending | Review and sanitized measurements |
 | 13 | Packaging | Pending | Reproducible install and release checklist |
+
+## Step 09 · 2026-12-20
+
+- The supervisor uses a suspend-aware one-shot deadline for idle background workers. Active replies and pending Stop acknowledgments defer the deadline. The UI retains complete chat turns for an explicit reload and stops waking the demo sleeper on live tokens.
+- Unload, switching and fallback require a matching portal exit and closure of the worker pipe. The production watchdog escalates against the portal group. If exit cannot be confirmed, model operations remain blocked and the chat stays readable.
+- Local lifecycle, timer and pipe checks passed. A synthetic UI session covered all four preset selections, background completion, teardown, history recovery and an unconfirmed exit. The installed proof now stalls a CPU child and requires forced exit before replacement.
+- **Next.** Check the installed proof in Flatpak CI, then run L4–L5 and P1–P2 on the Step 10 Wayland machine. Actual preset residency, GPU cleanup and suspend/resume remain unverified. No live model download was used for these checks.
 
 ## Step 08 · 2026-12-20
 
