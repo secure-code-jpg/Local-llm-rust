@@ -1,15 +1,18 @@
 //! One portal owner, one bounded control queue. Only a disk worker touches
 //! payload bytes. UI cancellation and portal exits never wait on disk or HTTP.
+#[path = "cpu.rs"]
+mod cpu;
+
 use crate::Portal;
 use gio::glib;
 use local_llm_core::{
-    Action, Event, Id, Model, NetworkCommand, Review, State, Transfer,
+    Action, Command, Event, Id, Model, NetworkCommand, Review, State, Transfer,
+    cpu::{Client, Notice, Reply, Request as CpuRequest},
     downloads::{
         Download, FRAME, Headers, Local, MODELS, Problem, Progress, Request, Status, send,
     },
     wire,
 };
-use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use sandbox::{Result, Role};
 use std::{
     io::{self, ErrorKind, PipeWriter},
@@ -27,6 +30,9 @@ const EXIT: Duration = Duration::from_secs(3);
 
 enum Signal {
     Ui(Request),
+    Cpu(CpuRequest),
+    Output(Id, Reply),
+    Lost(Id),
     Closed,
     Invalid,
     Prepared,
@@ -69,14 +75,17 @@ struct Session<'a> {
     status: Status,
     locked: bool,
     closed: bool,
-    output: PipeWriter,
+    output: SyncSender<Notice>,
+    cancel_load: Arc<AtomicBool>,
     sender: SyncSender<Signal>,
     events: Receiver<Signal>,
 }
 
 impl Session<'_> {
     fn update(&mut self) -> Result<()> {
-        send(&mut self.output, &self.status).map_err(|_| "UI status pipe unavailable")
+        self.output
+            .try_send(Notice::Inventory(self.status))
+            .map_err(|_| "UI status pipe unavailable")
     }
 
     fn lock(&mut self, locked: bool) {
@@ -90,9 +99,29 @@ impl Session<'_> {
                 local(store.parts().0, model).map_err(|_| "invalid model store")?;
         }
         self.update()?;
+        let mut last = None;
         while !self.closed {
             match self.events.recv().map_err(|_| "lost UI")? {
                 Signal::Closed => break,
+                Signal::Cpu(CpuRequest {
+                    command: Command::Load { generation, model },
+                    ..
+                }) if last.is_none_or(|prior| generation > prior) => {
+                    last = Some(generation);
+                    self.infer(store.parts().0, generation, model)?;
+                    continue;
+                }
+                // Only stale data or cancellation may trail a confirmed exit.
+                Signal::Output(..)
+                | Signal::Lost(_)
+                | Signal::Cpu(CpuRequest {
+                    command: Command::Stop { .. } | Command::Shutdown(_),
+                    ..
+                }) => continue,
+                Signal::Cpu(CpuRequest {
+                    command: Command::Run { generation, .. },
+                    ..
+                }) if last == Some(generation) => continue,
                 Signal::Ui(Request::Lock(locked)) => {
                     self.lock(locked);
                     continue;
@@ -278,7 +307,7 @@ impl Session<'_> {
                     self.closed = true;
                     failure = Some(Problem::Cancelled);
                 }
-                Ok(Signal::Invalid) | Err(mpsc::TryRecvError::Disconnected) => {
+                Ok(Signal::Cpu(_) | Signal::Invalid) | Err(mpsc::TryRecvError::Disconnected) => {
                     return Err("invalid control pipe");
                 }
                 Ok(_) => (),
@@ -346,16 +375,25 @@ pub fn run(portal: &Portal, store: Store) -> Result<()> {
     let permitted = sandbox::network_granted()?;
     let (input, output) = io::pipe().map_err(|_| "UI input pipe")?;
     let (mut reader, writer) = io::pipe().map_err(|_| "UI output pipe")?;
-    let flags = fcntl_getfl(&output).map_err(|_| "status flags")?;
-    fcntl_setfl(&output, flags | OFlags::NONBLOCK).map_err(|_| "status flags")?;
+    let output = cpu::writer(output, 64);
+    let cancel_load = Arc::new(AtomicBool::new(false));
+    let cancel = cancel_load.clone();
     let ui = portal.spawn(Role::Ui, input, writer, io::stderr(), None)?;
     let (sender, events) = mpsc::sync_channel(8);
     let tx = sender.clone();
     std::thread::spawn(move || {
+        let mut scratch = vec![0; wire::PROMPT];
         loop {
-            match wire::read::<Request>(&mut reader, &mut [0; FRAME]) {
-                Ok(request) => notify(&tx, Signal::Ui(request)),
+            match wire::read::<Client>(&mut reader, &mut scratch) {
+                Ok(Client::Models(request)) => notify(&tx, Signal::Ui(request)),
+                Ok(Client::Cpu(request)) => {
+                    if matches!(request.command, Command::Shutdown(_)) {
+                        cancel.store(true, Ordering::Release);
+                    }
+                    notify(&tx, Signal::Cpu(request));
+                }
                 Err(e) => {
+                    cancel.store(true, Ordering::Release);
                     notify(
                         &tx,
                         if e.kind() == ErrorKind::UnexpectedEof {
@@ -371,6 +409,7 @@ pub fn run(portal: &Portal, store: Store) -> Result<()> {
     });
     let mut session = Session {
         portal,
+        cancel_load,
         sender,
         events,
         output,

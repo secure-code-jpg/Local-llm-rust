@@ -136,6 +136,7 @@ impl Portal {
         #[cfg(not(feature = "proof"))]
         let command = match role {
             Role::Ui => "/app/bin/local-llm-ui",
+            Role::Cpu => "/app/bin/local-llm-cpu",
             Role::Transfer => "/app/bin/local-llm-transfer",
             _ => return Err("worker disabled"),
         };
@@ -225,6 +226,33 @@ impl Portal {
     }
 
     #[cfg(not(feature = "proof"))]
+    pub fn reap_cpu(&self, pid: u32) -> Result<()> {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        // Wake only while draining an explicitly closed worker. Never signal a
+        // host PID or allow a replacement before a matching SpawnExited.
+        let timer = glib::timeout_add_local(Duration::from_secs(1), || glib::ControlFlow::Continue);
+        let mut next = 2;
+        let result = (|| loop {
+            if self.take_exit(pid)?.is_some() {
+                break Ok(());
+            }
+            let elapsed = start.elapsed().as_secs();
+            if elapsed >= 6 || self.connection.is_closed() {
+                break Err("worker exit unconfirmed");
+            }
+            if elapsed >= next && next <= 3 {
+                let signal = if next == 2 { 15u32 } else { 9u32 };
+                self.signal_group(pid, signal)?;
+                next += 1;
+            }
+            glib::MainContext::default().iteration(true);
+        })();
+        timer.remove();
+        result
+    }
+
+    #[cfg(not(feature = "proof"))]
     pub fn take_exit(&self, pid: u32) -> Result<Option<u32>> {
         if self.connection.is_closed() {
             return Err("lost portal");
@@ -238,6 +266,10 @@ impl Portal {
     }
 
     pub fn terminate(&self, pid: u32) -> Result<()> {
+        self.signal_group(pid, 9)
+    }
+
+    fn signal_group(&self, pid: u32, signal: u32) -> Result<()> {
         if !self.exits.borrow().contains_key(&pid) {
             return Err("untracked process");
         }
@@ -250,7 +282,7 @@ impl Portal {
             PATH,
             NAME,
             "SpawnSignal",
-            Some(&(pid, 9u32, true).to_variant()),
+            Some(&(pid, signal, true).to_variant()),
             None,
             DBusCallFlags::NONE,
             2000,

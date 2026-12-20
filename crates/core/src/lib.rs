@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 //! Deterministic supervisor decisions. Only the adapter owns clocks, pipes and processes.
+pub mod cpu;
 pub mod downloads;
 mod network;
 pub mod wire;
@@ -21,7 +22,7 @@ pub enum Model {
 }
 
 /// Session-local identities are allocated by the supervisor, never by children.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, PartialOrd, Ord)]
 pub struct Id(u64);
 
 #[derive(Deserialize, Serialize)]

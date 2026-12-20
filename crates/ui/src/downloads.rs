@@ -1,55 +1,27 @@
-//! Only catalog selections and fixed-size snapshots cross the UI pipes.
-//! Drain status even while hidden. The renderer never queues progress updates.
+//! Model management uses the same bounded UI writer as CPU commands.
 use crate::demo::{MODELS, NAMES};
-use eframe::egui::{self, Button, Ui};
+use eframe::egui::{Button, Ui};
 use local_llm_core::{
-    downloads::{self, FRAME, Local, Problem, Request, Status},
-    wire,
+    cpu::Client,
+    downloads::{Local, Problem, Request, Status},
 };
-use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
-use std::{
-    io,
-    sync::{Arc, Mutex},
-};
+use std::sync::mpsc::SyncSender;
 
 #[derive(Default)]
 pub struct Downloads {
-    latest: Arc<Mutex<Status>>,
+    pub tx: Option<SyncSender<Client>>,
     pub status: Status,
     pending: bool,
     confirm_delete: Option<usize>,
 }
 
 impl Downloads {
-    pub fn connect(&self, ctx: egui::Context) -> io::Result<()> {
-        let output = io::stdout();
-        fcntl_setfl(&output, fcntl_getfl(&output)? | OFlags::NONBLOCK)?;
-        let latest = self.latest.clone();
-        std::thread::Builder::new().spawn(move || {
-            let mut reader = io::stdin().lock();
-            let mut scratch = [0; FRAME];
-            while let Ok(value) = wire::read::<Status>(&mut reader, &mut scratch) {
-                let Ok(mut snapshot) = latest.lock() else {
-                    break;
-                };
-                *snapshot = value;
-                drop(snapshot);
-                ctx.request_repaint();
-            }
-            // No supervised session can continue after loss of the control pipe.
-            std::process::exit(1);
-        })?;
-        Ok(())
-    }
-
-    pub fn refresh(&mut self) {
-        if let Ok(value) = self.latest.lock() {
-            if self.status.revision != value.revision {
-                self.pending = false;
-                self.confirm_delete = None;
-            }
-            self.status = *value;
+    pub fn refresh(&mut self, value: Status) {
+        if self.status.revision != value.revision {
+            self.pending = false;
+            self.confirm_delete = None;
         }
+        self.status = value;
     }
 
     pub fn busy(&self) -> bool {
@@ -64,7 +36,9 @@ impl Downloads {
         if !matches!(action, Request::Lock(_)) {
             self.pending = true;
         }
-        if downloads::send(io::stdout().lock(), &action).is_err() {
+        if let Some(tx) = &self.tx
+            && tx.try_send(Client::Models(action)).is_err()
+        {
             std::process::exit(1);
         }
     }

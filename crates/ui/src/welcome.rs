@@ -83,8 +83,8 @@ pub struct App {
 
 impl App {
     pub fn connect(ctx: egui::Context) -> std::io::Result<Self> {
-        let app = Self::new(ctx.clone());
-        app.downloads.connect(ctx)?;
+        let mut app = Self::new(ctx.clone());
+        app.downloads.tx = Some(crate::live::connect(app.session.clone(), ctx, app.start)?);
         Ok(app)
     }
 
@@ -92,7 +92,7 @@ impl App {
         let session: Shared = Arc::default();
         let shared = session.clone();
         let start = Instant::now();
-        // A single sleeper owns all simulated deadlines. No token queue, frame
+        // A single sleeper owns all idle and simulated deadlines. No token queue, frame
         // polling or renderer dependency. Never call egui with the mutex held.
         std::thread::spawn(move || {
             let (lock, wake) = &*shared;
@@ -170,7 +170,7 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Discard this chat and draft?");
                 if ui.button("Discard").clicked() {
-                    s.turns.clear();
+                    s.clear();
                     self.draft.clear();
                     self.confirm = None;
                     self.focus_editor = true;
@@ -226,11 +226,19 @@ impl App {
                             s.stop(now);
                         }
                     } else if !ready {
-                        if ui.add(primary("Get model")).clicked() {
+                        if ui
+                            .add(primary(if s.cpu.is_some() {
+                                "Browse models"
+                            } else {
+                                "Get model"
+                            }))
+                            .clicked()
+                        {
                             self.navigate(1);
                         }
                     } else {
-                        let can = self.confirm.is_none()
+                        let can = !self.downloads.busy()
+                            && self.confirm.is_none()
                             && !self.draft.trim().is_empty()
                             && self.draft.len() <= LIMIT
                             && s.turns.len() < 32;
@@ -272,7 +280,9 @@ impl App {
                         );
                         hint(
                             ui,
-                            if ready {
+                            if s.cpu.is_some() {
+                                "Only locally installed models can answer. Chats stay in this session."
+                            } else if ready {
                                 "Replies are simulated. Your messages stay in this window."
                             } else {
                                 "Try the offline demo in Models. Chat replies are simulated."
@@ -289,12 +299,12 @@ impl App {
                         }
                     });
                 }
-                for (question, answer) in &s.turns {
+                for (i, (question, answer)) in s.turns.iter().enumerate() {
                     ui.add_space(12.0);
                     ui.label(RichText::new("You").strong().color(MUTED));
                     ui.add(egui::Label::new(question.as_str()).wrap().selectable(true));
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Local LLM  /  Demo").strong().color(MINT));
+                    ui.label(RichText::new(if s.cpu.as_ref().is_some_and(|cpu| i >= cpu.demo_turns) {"Local LLM  /  CPU"} else {"Local LLM  /  Demo"}).strong().color(MINT));
                     ui.add(
                         egui::Label::new(if answer.is_empty() {
                             s.status()
@@ -310,17 +320,23 @@ impl App {
     }
     fn models(&mut self, ui: &mut Ui, s: &mut Session, now: Duration) {
         ui.heading("Models");
-        hint(
-            ui,
-            format!(
-                "Ctrl+D starts the offline {} demo without a model file.",
-                NAMES[self.selected]
-            ),
-        );
-        hint(
-            ui,
-            "Download saves real model files from huggingface.co. Chat still uses simulated replies.",
-        );
+        let manage = !s.busy() && s.loaded.is_none() && s.transfer.is_none();
+        if !manage {
+            hint(
+                ui,
+                "Finish the current operation and unload the model to manage files.",
+            );
+        } else if s.cpu.is_none() {
+            hint(
+                ui,
+                "Ctrl+D starts a demo. Download saves real weights from huggingface.co and enables CPU chat.",
+            );
+        } else {
+            hint(
+                ui,
+                "Download saves weights from huggingface.co. Files are verified before loading.",
+            );
+        }
         self.downloads.notice(ui, self.prefs.locked);
         for (i, (name, publisher, size, purpose)) in MODELS_INFO.iter().enumerate() {
             ui.add_space(5.0);
@@ -332,9 +348,13 @@ impl App {
                     hint(ui, *size);
                 });
                 hint(ui, format!("{purpose}  ·  {publisher}  /  Q4_K_M"));
-                self.downloads
-                    .controls(ui, i, self.prefs.locked || s.transfer.is_some());
+                if manage {
+                    self.downloads.controls(ui, i, self.prefs.locked);
+                }
                 ui.horizontal_wrapped(|ui| match s.files[i] {
+                    Install::Empty if s.cpu.is_some() => {
+                        hint(ui, "Not installed");
+                    }
                     Install::Empty | Install::Paused(_) => {
                         let title = if s.failure == Some(i) {
                             "Retry demo"
@@ -365,13 +385,27 @@ impl App {
                             if ui.add_enabled(!s.busy(), Button::new("Unload")).clicked() {
                                 s.apply(Action::Unload, now);
                             }
-                        } else if ui.add_enabled(!s.busy(), primary("Load")).clicked() {
+                        } else if ui
+                            .add_enabled(!s.busy() && !self.downloads.busy(), primary("Load"))
+                            .clicked()
+                        {
                             s.apply(Action::Load(MODELS[i]), now);
                             self.selected = i;
                         }
                         if ui.add_enabled(!s.busy(), Button::new("Chat")).clicked() {
                             self.selected = i;
                             self.navigate(0);
+                        }
+                        if s.cpu.is_some() {
+                            hint(
+                                ui,
+                                if s.loaded == Some(i) {
+                                    "Verified"
+                                } else {
+                                    "Installed"
+                                },
+                            );
+                            return;
                         }
                         if self.confirm == Some(i) {
                             if ui.button("Confirm demo reset").clicked() {
@@ -395,6 +429,24 @@ impl App {
     }
     fn settings(&mut self, ui: &mut Ui, s: &mut Session) {
         ui.heading("Settings");
+        if s.cpu.is_some() {
+            hint(
+                ui,
+                "CPU only. Model presets set context and output limits. Decoding is greedy.",
+            );
+            hint(ui, "History is session-only. Search is disabled.");
+            hint(
+                ui,
+                "Idle models unload after two minutes without focus. Returning never reloads a model.",
+            );
+            if ui
+                .checkbox(&mut self.prefs.locked, "Lock offline")
+                .changed()
+            {
+                self.downloads.request(Request::Lock(self.prefs.locked));
+            }
+            return;
+        }
         hint(
             ui,
             "Ctrl+1 Chat    Ctrl+2 Models    Ctrl+3 Settings    Esc Stop",
@@ -482,11 +534,25 @@ impl eframe::App for App {
 
 impl App {
     fn render(&mut self, ui: &mut Ui) {
-        self.downloads.refresh();
         let shared = self.session.clone();
         let mut s = shared.0.lock().unwrap();
         let now = self.start.elapsed();
         let before = s.deadline();
+        if let Some(status) = s.inventory.take() {
+            use local_llm_core::downloads::Local;
+            self.downloads.refresh(status);
+            if let Some(tx) = &self.downloads.tx {
+                let present = status
+                    .files
+                    .map(|file| matches!(file, Local::Present | Local::Verified));
+                if !present[self.selected]
+                    && let Some(i) = present.iter().position(|&ready| ready)
+                {
+                    self.selected = i;
+                }
+                s.attach(tx, present);
+            }
+        }
         for (index, key) in [Key::Num1, Key::Num2, Key::Num3].into_iter().enumerate() {
             if ui.ctx().input_mut(|i| i.consume_key(Modifiers::CTRL, key)) {
                 self.navigate(index);
@@ -545,7 +611,8 @@ impl App {
                     hint(
                         ui,
                         format!(
-                            "Demo  /  {}  /  {}",
+                            "{}  /  {}  /  {}",
+                            if s.cpu.is_some() { "CPU" } else { "Demo" },
                             s.loaded.map_or("No weights", |i| NAMES[i]),
                             s.status()
                         ),
@@ -554,6 +621,9 @@ impl App {
                         s.stop(now);
                     }
                 });
+                if !s.note.is_empty() {
+                    hint(ui, s.note);
+                }
                 self.downloads.banner(ui);
                 if let Some((i, _)) = s.transfer {
                     let status = match s.files[i] {

@@ -1,6 +1,6 @@
 # Build and packaging specification
 
-The preview runs its UI as an offline child of a restricted supervisor. Only the disposable transfer binary links the HTTP client. Keep generated artifacts and model weights outside Git.
+The preview runs its UI as an offline child of a restricted supervisor. Only the disposable transfer binary links the HTTP client. Only the CPU worker links the native engine. Keep generated artifacts and model weights outside Git.
 
 ## Version baseline
 
@@ -66,11 +66,11 @@ The UI uses eframe 0.38.1 (MIT OR Apache-2.0), which supplies the window, egui a
 
 The supervisor uses gio 0.22.11 (MIT) for the filtered D-Bus connection and Unix file descriptors. The shared Linux adapter uses libseccomp 0.4.0 (Apache-2.0 OR MIT) and libc 0.2.191 (Apache-2.0 OR MIT) for filters, descriptor checks and syscall probes. The 26.08 SDK includes GLib 2.88.3 and libseccomp 2.6.2. There is no daemon or inference library.
 
-The app ID is `io.github.secure_code_jpg.LocalLlm`. The complete runtime grants are `--socket=wayland`, `--device=dri` and `--share=network`. The release build installs the supervisor, UI and `local-llm-transfer`. The `proof` feature is reserved for a [disposable test installation](TESTING.md#installed-isolation-checks). Never include it in a distributed build.
+The app ID is `io.github.secure_code_jpg.LocalLlm`. The complete runtime grants are `--socket=wayland`, `--device=dri` and `--share=network`. The release build installs the supervisor, UI, `local-llm-cpu` and `local-llm-transfer`. The `proof` feature is reserved for a [disposable test installation](TESTING.md#installed-isolation-checks). Never include it in a distributed build.
 
 The supervisor uses the storage library for private files. The helper reads only its compiled catalog. It uses the versions above of serde (derive) and serde_json for strict catalog and state records, sha2 without default features for streaming SHA-256, and rustix (std, fs, process, rand) for Linux directory-relative operations, owner checks, read-only mount checks and OS-generated chat IDs. All offer MIT or Apache-2.0. Tests alone use tempfile 3.27.0 (MIT or Apache-2.0, default features off) for disposable roots. The Flatpak build stages the catalog, including the small pointer fixtures.
 
-The separate core library uses serde 1.0.230 with derive and serde_json 1.0.157 (both MIT OR Apache-2.0) for bounded typed frames. The new transitive pins are itoa 1.0.19 (MIT OR Apache-2.0) and zmij 1.0.23 (MIT). The Flatpak stages the crate so Cargo can resolve the workspace offline. The UI calls the core state machine directly for simulated inference. The supervisor owns a separate core state machine for actual transfers. Both use rustix 1.1.6 for nonblocking control pipes.
+The separate core library uses serde 1.0.230 with derive and serde_json 1.0.157 (both MIT OR Apache-2.0) for bounded typed frames. The new transitive pins are itoa 1.0.19 (MIT OR Apache-2.0) and zmij 1.0.23 (MIT). The Flatpak stages the crate so Cargo can resolve the workspace offline. The UI calls the core state machine directly for inference. The supervisor owns a separate core state machine for actual transfers. Dedicated reader and writer threads use bounded channels to keep pipe I/O off the UI thread.
 
 The transfer binary uses ureq 3.6.0 with only the rustls feature and url 2.5.9 for canonical HTTPS destinations (both MIT OR Apache-2.0). The pinned ureq resolver API supplies checked socket addresses to the default connector. TLS uses rustls, AWS-LC and WebPKI roots. There is no cookie jar, decompressor or proxy configuration. The SDK needs a C compiler for the TLS provider. Re-run destination and header checks when changing HTTP dependencies.
 
@@ -85,6 +85,12 @@ org.freedesktop.Sdk.Extension.rust-stable 93b293587a9f7bb490c6ed51e8b2647a99e206
 ```
 
 CI prints the declared licenses in the Linux Cargo graph. The embedded fonts add OFL-1.1 and Ubuntu-font-1.0 terms. Include their notices and the third-party code notices in the release review. The preview is a development build.
+
+## Step 07 CPU build
+
+Connected preparation requires curl, tar, sha256sum and libclang development headers. It verifies the source archive for the pinned MIT-licensed llama.cpp revision and runs a host-only bindgen 0.73.2 tool (BSD-3-Clause, runtime loading only). The Flatpak SDK consumes the same headers, sources and generated allowlist offline. Move both `vendor/` and `native/` aside when refreshing. Never commit either directory.
+
+For local linking after preparation run `packaging/native.sh` from the repository root with CMake, Ninja and a C++ compiler. Only static CPU archives are linked into `local-llm-cpu`. The build disables host-native tuning, plugin loading, GPU backends, OpenMP, server, tools and downloads. The x86-64 CPU build targets AVX2, BMI2, FMA and F16C. The worker uses at most eight available CPU threads.
 
 ## Later native builds
 

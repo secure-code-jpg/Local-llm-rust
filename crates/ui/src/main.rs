@@ -7,6 +7,7 @@ use eframe::egui;
 
 mod demo;
 mod downloads;
+mod live;
 mod welcome;
 
 const APP_ID: &str = "io.github.secure_code_jpg.LocalLlm";
