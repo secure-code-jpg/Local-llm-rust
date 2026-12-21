@@ -39,6 +39,14 @@ The test build uses a separate `io.github.secure_code_jpg.LocalLlm.Proof` instal
 
 The installed checks exercise the real Flatpak portal, not a mock. They test the UI and worker profiles with dummy binaries. For L5 the proof stalls a CPU child that ignores input closure. It runs the production shutdown watchdog and requires a nonzero exit and a closed response pipe before starting a replacement. The proof also cancels a waiting transfer via SpawnSignal and checks its exit and closed byte pipe. A second case launches the real transfer code with a synthetic Lucy state. A controlled local server checks the approved form and headers, sends markup, then stalls a separate approved request. Require a sanitized result, no extra request, and both socket and pipe closure on cancellation. B1 separately checks release UI startup and refusal of direct helper launch. A headless run can verify the DRI grant and deny display access to a GPU worker. Validate device access, driver behavior and actual offload on hardware before enabling Vulkan. No external DNS query, prompt, model or search provider is involved.
 
+## Candidate checks
+
+Use the Flatpak workflow on a clean GitHub-hosted runner. Leave `fast_fixture` off. Select `rebuild` for the two clean compilations. The ordinary PR run builds once. Both paths use the pinned sources, exercise the portal proof, verify checksums and run the installed checks under Weston.
+
+- **B1.** After a clean reinstall, `packaging/verify.py` compares binaries, licenses and desktop assets with the local payload report. It also checks the three grants, direct launch refusal, Vulkan linkage and Wayland behavior.
+- **B2.** `packaging/lifecycle.py` refuses an existing profile or installation. It installs an inert prior revision under the same ID, seeds synthetic model and history markers, and upgrades to the real bundle. It forces an abrupt exit with an unfinished write, checks offline restart and verifies that ordinary uninstall retains data. Explicit deletion must remove the profile before a clean reinstall. This covers the Flatpak update path. Future schema changes also need migration checks against the previous shipping version.
+- **B3.** Follow [Reproduce the candidate](BUILD.md#reproduce-the-candidate). Compare inputs, payload digests, the active dependency graph and the installed artifact checks. Investigate differences before marking the candidate verified. No weights or user profiles enter the build.
+
 ## Build and containment
 
 | ID | Exercise | Passing result |

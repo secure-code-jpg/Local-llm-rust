@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Local LLM
-Comment=Open the local language model desktop preview
+Comment=Chat with local language models on Wayland
 Exec=local-llm
 Icon=io.github.secure_code_jpg.LocalLlm
 Terminal=false

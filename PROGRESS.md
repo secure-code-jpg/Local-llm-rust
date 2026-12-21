@@ -1,6 +1,6 @@
 # Progress
 
-**4 of 14 steps verified.** Step 11 is on main. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
+**4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
@@ -16,8 +16,14 @@
 | 10 | Intel hardware validation | Pending | [G1–G3](docs/TESTING.md#intel-hardware-checks) and P1–P3 on the owner’s Wayland desktop |
 | 11 | SearXNG | Implemented | [PR #9](https://github.com/secure-code-jpg/Local-llm-rust/pull/9) merged. Complete W1–W4 with installed Lucy. |
 | 12 | Security and performance | In progress | [PR #10](https://github.com/secure-code-jpg/Local-llm-rust/pull/10) covers Fast and headless checks. Finish installed transfers, other models, desktop and matched CPU measurements. |
-| 13 | Packaging | Pending | Reproducible candidate and B1–B3 |
+| 13 | Packaging | In progress | [B1–B3](docs/TESTING.md#candidate-checks) on the installed candidate and a clean rebuild |
 | 14 | Full Step 12 review with GPU | Pending | Repeat the [full review](docs/TESTING.md#full-system-review) on physical Intel graphics, compare CPU, then verify R1 |
+
+## Step 13 · 2026-12-21
+
+- **Implemented.** Added an offline dependency inventory, source and license notices, build inputs, bundle and payload checksums, and an optional two-build comparison. The disposable workflow now checks upgrade, abrupt exit, staging cleanup, offline restart, both uninstall modes and clean reinstall. No new app permissions, runtime dependencies or model downloads.
+- **Local checks.** Two runs produced identical notices for 212 Linux build and runtime crates. Font and native provider notices were present. Desktop and AppStream validation passed. A synthetic packaging fixture caught a changed installed binary and a mismatch between rebuilds. The lifecycle driver refused to modify a non-runner profile.
+- **Next.** Check [B1–B3](docs/TESTING.md#candidate-checks) in Flatpak CI. The development environment lacks Flatpak. Reproducibility and installed lifecycle behavior remain unverified until the jobs pass. The outstanding Step 12 desktop checks and Step 14 hardware review still block release.
 
 ## Step 12 · 2026-12-21
 

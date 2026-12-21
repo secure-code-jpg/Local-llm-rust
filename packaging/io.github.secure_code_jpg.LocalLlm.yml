@@ -37,10 +37,13 @@ modules:
       - install -Dm644 -t /app/share/applications io.github.secure_code_jpg.LocalLlm.desktop
       - install -Dm644 -t /app/share/metainfo io.github.secure_code_jpg.LocalLlm.metainfo.xml
       - install -Dm644 -t /app/share/icons/hicolor/scalable/apps io.github.secure_code_jpg.LocalLlm.svg
+      - install -Dm644 THIRD-PARTY.txt /app/share/licenses/local-llm/THIRD-PARTY.txt
       - install -Dm644 LICENSE /app/share/licenses/local-llm/LICENSE
     sources:
       - type: file
         path: native.sh
+      - type: file
+        path: ../native/THIRD-PARTY.txt
       - type: file
         path: ../native/bindings.rs
         dest: native
