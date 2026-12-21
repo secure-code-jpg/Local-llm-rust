@@ -1,8 +1,20 @@
 # Local-llm-rust
 
-A small, local chat client for Linux, planned with Codex. The design uses Rust and egui on Wayland, with llama.cpp for inference and Vulkan for GPU acceleration. Flatpak is the only distribution target.
+Local LLM is a Wayland-only Flatpak for Linux. It uses Rust and egui for the interface and llama.cpp in a separate offline worker. CPU is the default. Intel Vulkan is experimental.
 
-**Step 11 · Optional SearXNG search.** Choose **Download** in Models to save a pinned GGUF from Hugging Face. Select an installed model in Chat and send a message to load it in an isolated offline worker. Esc stops generation. Chat stays in memory. No weights are bundled, nothing downloads on launch and web search starts disabled. Use Flatpak 1.18.6 with the v8 spawn portal. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
+**Development preview.** No model weights are bundled. The installed Fast model has [answered offline, stopped and unloaded](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949). Other presets, full desktop behavior and Intel graphics still need [verification](PROGRESS.md). Chat stays in memory. Web search starts disabled.
+
+## Install from source
+
+Use x86-64 Linux, a Wayland session and the Freedesktop 26.08 runtime. The tested host is Flatpak 1.18.6. Isolation requires spawn portal version 8 or later and a filtered session bus. Follow the [build instructions](docs/BUILD.md#build-the-preview) to prepare sources and build a local candidate. From that checkout, verify and install it, then start with network access revoked.
+
+```sh
+(cd dist && sha256sum --check SHA256SUMS)
+flatpak install --user --bundle dist/LocalLlm.flatpak
+flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm
+```
+
+Try the demo offline. To request a model download, quit and launch normally. See [upgrades and data removal](docs/BUILD.md#upgrade-and-removal) before uninstalling.
 
 ## Download a model
 

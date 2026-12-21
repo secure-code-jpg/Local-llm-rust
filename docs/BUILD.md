@@ -51,14 +51,42 @@ Run from the repository root. Use a fresh test profile with the runtime already 
 ```sh
 packaging/check.sh
 packaging/build.sh
+(cd dist && sha256sum --check SHA256SUMS)
 flatpak install --user --bundle dist/LocalLlm.flatpak
 flatpak info --user --show-permissions io.github.secure_code_jpg.LocalLlm
 flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm
 ```
 
-[The manifest](../packaging/io.github.secure_code_jpg.LocalLlm.yml) uses only local sources. The builder disables downloads and the build sandbox has no network grant. Cargo uses the staged source configuration and `--frozen`. The script emits the bundle SHA-256. Runtime and SDK branch updates can change output. Bit-for-bit reproduction remains a release check.
+[The manifest](../packaging/io.github.secure_code_jpg.LocalLlm.yml) uses only local sources. The builder disables downloads and the build sandbox has no network grant. Cargo uses the staged source configuration and `--frozen`. The script records checksums under `dist/`. Use the same user installation for all three runtime refs. Runtime and SDK branch updates can change output.
 
 After closing the app, run `python3 packaging/verify.py` in a disposable Wayland session. It checks the installed metadata, requires a clear failure without Wayland even with DISPLAY set, and observes a surface commit under the expected app ID with network disabled. It terminates its own preview. See [test coverage](TESTING.md).
+
+## Reproduce the candidate
+
+Start from a clean checkout of the exact source revision. Use the same host tools, SDK, platform and Rust extension commits as the original builder. The CPU worker requires AVX2, BMI2, FMA and F16C. The supervisor checks for Flatpak spawn portal v8 or higher with Unix FD passing. Flatpak 1.18.6 is the tested reference. Earlier releases may fail even when the version probe passes. X11 is unsupported.
+
+Run `packaging/build.sh --rebuild` after preparation to compile twice in fresh build directories with builder cache lookups disabled. Both builds use the same staged sources. A mismatch in any packaged binary, desktop asset or license file stops the build and identifies the differing file. Compare the same outputs between builders using the following files.
+
+| File under `dist/` | Purpose |
+| --- | --- |
+| `LocalLlm.flatpak` | Unsigned local candidate. Do not publish before Step 14. |
+| `SHA256SUMS` | Integrity check for the bundle and both reports. A checksum supplied with a file cannot authenticate its origin. |
+| `LocalLlm.inputs` | Git revision, tool versions, runtime commits and hashes of the lockfile, bindings, notices and build recipes. |
+| `LocalLlm.payload.sha256` | Sorted SHA-256 values for the five executables, desktop assets and license files. Compare this list separately from the outer bundle. |
+
+If the payload differs, compare inputs first, then inspect the affected files, ELF dependencies, build IDs and native compile flags. Bundle timestamps and OSTree metadata can vary even when the payload matches. Matching payloads alone do not prove bit-identical bundles. Keep raw diagnostics local. The [installed checks](TESTING.md#candidate-checks) compare the installed files to the build report.
+
+Find the source revision, Linux Cargo inventory, registry checksums and upstream notices in `/app/share/licenses/local-llm/THIRD-PARTY.txt` inside the installation. The same directory contains the project license and native notices. The pinned shader source manifest is in the reviewed llama.cpp tree. Preserve corresponding sources, build instructions and applicable notices for any future distribution. No upload or signing occurs here.
+
+## Upgrade and removal
+
+Quit the application before changing an installation. For a newer locally built bundle with the same app ID, repeat the checksum and install commands above. Keep the previous bundle until the new version starts offline. A normal uninstall retains the app profile, including models. Remove an individual model through **Models → Delete file** after unloading it.
+
+```sh
+flatpak uninstall --user io.github.secure_code_jpg.LocalLlm
+```
+
+To remove **all** app data including downloaded models, use `flatpak uninstall --user --delete-data io.github.secure_code_jpg.LocalLlm` instead. This deletes the Flatpak profile and resets its permissions. It cannot erase external copies or backups.
 
 ## Dependency and permission scope
 
@@ -84,7 +112,7 @@ org.freedesktop.Sdk 70c90e913d4355dc4295e354e5ea9e163317782fbbf9795ece52f9607963
 org.freedesktop.Sdk.Extension.rust-stable 93b293587a9f7bb490c6ed51e8b2647a99e2065587ee368d99d53bb1f5560d72
 ```
 
-CI prints the declared licenses in the Linux Cargo graph. The embedded fonts add OFL-1.1 and Ubuntu-font-1.0 terms. Include their notices and the third-party code notices in the release review. The preview is a development build.
+CI prints the declared licenses in the Linux Cargo graph. The candidate includes the embedded font notices, including OFL-1.1 and Ubuntu-font-1.0 terms. The preview is a development build.
 
 ## Native workers
 

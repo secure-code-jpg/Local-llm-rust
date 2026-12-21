@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.secure_code_jpg.LocalLlm</id>
   <name>Local LLM</name>
-  <summary>Preview the local language model interface on Wayland</summary>
+  <summary>Chat with local language models on Wayland</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
   <content_rating type="oars-1.1"/>
@@ -10,9 +10,10 @@
     <name>secure-code-jpg</name>
   </developer>
   <description>
-    <p>Try a local chat interface on Wayland. The preview simulates model
-    downloads and streaming answers so you can test keyboard controls, switching
-    models and idle unloading. It keeps messages in memory for one session.</p>
+    <p>Run a verified model locally on the CPU and stream answers in a Wayland
+    window. Chat stays in memory. An offline demo works without model files.</p>
+    <p>Models are downloaded only on request. The optional search feature
+    requires a separate confirmation for each query.</p>
   </description>
   <launchable type="desktop-id">io.github.secure_code_jpg.LocalLlm.desktop</launchable>
   <url type="homepage">https://github.com/secure-code-jpg/Local-llm-rust</url>

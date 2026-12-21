@@ -1,5 +1,6 @@
 """Installed B1 smoke checks. Run in an isolated test session with Wayland."""
 import configparser
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -130,7 +131,7 @@ def report_idle(proc, label, before):
         print(f"{label} idle 60s {role} {cpu:.2f}% of one CPU, {memory}")
 
 
-def check_window(run, *, offline):
+def check_window(run, *, offline, measure=True, crash_marker=None):
     # Only retain a temporary client trace. Never print a raw trace in CI.
     with tempfile.TemporaryFile() as trace:
         start = time.monotonic()
@@ -155,7 +156,14 @@ def check_window(run, *, offline):
                     launch = time.monotonic() - start
                     time.sleep(1)
                     if proc.poll() is None:
-                        report_ci_baseline(proc, launch, offline)
+                        if crash_marker is not None:
+                            with crash_marker.open("xb") as file:
+                                file.write(b"incomplete")
+                            os.killpg(proc.pid, signal.SIGKILL)
+                            if proc.wait(timeout=5) == 0:
+                                raise RuntimeError("Expected an abrupt exit")
+                        elif measure:
+                            report_ci_baseline(proc, launch, offline)
                         return
                 time.sleep(0.1)
             raise RuntimeError("No Wayland app ID and committed window buffer within 30 seconds")
@@ -169,6 +177,20 @@ def check_window(run, *, offline):
                     proc.wait()
 
 
+def check_payload(files):
+    # Compare against a freshly built manifest, without trusting paths from it.
+    expected = Path("dist/LocalLlm.payload.sha256").read_text().splitlines()
+    actual = []
+    for name in ("bin", "share/licenses/local-llm", "share/icons", "share/applications", "share/metainfo"):
+        for path in (files / name).rglob("*"):
+            if path.is_file() and not path.is_symlink():
+                with path.open("rb") as stream:
+                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                actual.append(f"{digest}  {path.relative_to(files)}")
+    if not actual or sorted(actual) != sorted(expected):
+        raise RuntimeError("Installed payload differs from the offline build")
+
+
 def main():
     info = subprocess.check_output(
         ["flatpak", "info", "--user", "--show-metadata", APP], text=True, timeout=10
@@ -178,13 +200,22 @@ def main():
         ["flatpak", "info", "--user", "--show-location", APP], text=True, timeout=10
     ).strip()
     share = Path(location) / "files/share"
+    check_payload(share.parent)
+    licenses = share / "licenses/local-llm"
     for asset in (
+        *(licenses / name for name in ("LICENSE", "THIRD-PARTY.txt", "llama.cpp-MIT", "shaderc",
+                                       "glslang", "spirv-tools", "spirv-headers")),
         share / "applications" / f"{APP}.desktop",
         share / "metainfo" / f"{APP}.metainfo.xml",
         share / "icons/hicolor/scalable/apps" / f"{APP}.svg",
     ):
         if not asset.is_file() or not asset.stat().st_size:
             raise RuntimeError(f"Missing installed asset {asset.name}")
+    if (licenses / "THIRD-PARTY.txt").read_bytes() != Path("native/THIRD-PARTY.txt").read_bytes():
+        raise RuntimeError("Installed notices differ from the staged inventory")
+    for item in share.parent.rglob("*"):
+        if item.suffix.lower() in {".gguf", ".safetensors", ".part", ".pem", ".key", ".log"} or item.name == ".env":
+            raise RuntimeError("Unexpected private or model artifact")
     binaries = share.parent / "bin"
     workers = {"local-llm-cpu", "local-llm-vulkan"}
     if {file.name for file in binaries.iterdir()} != workers | {"local-llm", "local-llm-ui", "local-llm-transfer"}:
