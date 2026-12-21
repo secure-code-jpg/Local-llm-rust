@@ -54,7 +54,10 @@ fn compatible(version: u32, unix_fds: bool) -> Result<()> {
     Ok(())
 }
 
-fn confirm_closed(output: &std::io::PipeReader, timeout: std::time::Duration) -> Result<()> {
+pub(super) fn confirm_closed(
+    output: &std::io::PipeReader,
+    timeout: std::time::Duration,
+) -> Result<()> {
     use rustix::event::{PollFd, PollFlags, poll};
     // POLLHUP also works with unread bytes or a blocked response reader.
     let mut fds = [PollFd::new(output, PollFlags::empty())];
@@ -64,6 +67,15 @@ fn confirm_closed(output: &std::io::PipeReader, timeout: std::time::Duration) ->
         return Err("worker pipe still open");
     }
     Ok(())
+}
+
+// Do not forward native runtime, driver or HTTP diagnostics to the
+// caller's terminal. Only bounded, typed results cross the worker pipes.
+pub(super) fn silent() -> Result<std::fs::File> {
+    std::fs::File::options()
+        .write(true)
+        .open("/dev/null")
+        .map_err(|_| "worker diagnostics")
 }
 
 pub struct Portal {
@@ -158,6 +170,9 @@ impl Portal {
             Role::Ui => "/app/bin/check-ui",
             Role::Cpu => "/app/bin/check-cpu",
             Role::Gpu => "/app/bin/check-gpu",
+            Role::Transfer if std::env::var("PROOF_CASE").as_deref() == Ok("search") => {
+                "/app/bin/check-search"
+            }
             Role::Transfer => "/app/bin/check-transfer",
             _ => return Err("invalid proof"),
         };
@@ -240,7 +255,7 @@ impl Portal {
 
     // The launcher can exit before the sandboxed worker. Require both the
     // matching portal exit and closure of all writers on this attempt's pipe.
-    pub fn reap_inference(&self, pid: u32, output: &std::io::PipeReader) -> Result<u32> {
+    pub fn reap_worker(&self, pid: u32, output: &std::io::PipeReader) -> Result<u32> {
         use std::time::{Duration, Instant};
         let start = Instant::now();
         let context = glib::MainContext::default();

@@ -33,7 +33,7 @@ impl Session<'_> {
             reply(self, Err(Failure::Offline))?;
             return Ok(None);
         };
-        if self.approved_search.load(Ordering::Acquire) != serial {
+        if self.approvals.search.load(Ordering::Acquire) != serial {
             let _ = self.core.apply(Duration::ZERO, Action::Cancel(id));
             reply(self, Err(Failure::Cancelled))?;
             return Ok(None);
@@ -50,11 +50,13 @@ impl Session<'_> {
         let (input, mut approval) = io::pipe().map_err(|_| "search input")?;
         let (mut reader, output) = io::pipe().map_err(|_| "search output")?;
         let exit_pipe = reader.try_clone().map_err(|_| "search exit")?;
-        let (diagnostics, sink) = io::pipe().map_err(|_| "search diagnostics")?;
-        drop(diagnostics);
-        let pid = self
-            .portal
-            .spawn(Role::Transfer, input, output, sink, None)?;
+        let pid = self.portal.spawn(
+            Role::Transfer,
+            input,
+            output,
+            crate::portal::silent()?,
+            None,
+        )?;
         let tx = self.sender.clone();
         std::thread::spawn(move || {
             let report = wire::read::<Report>(&mut reader, &mut [0; Report::MAX]);
@@ -70,7 +72,7 @@ impl Session<'_> {
         });
         // Spawn may have blocked. Recheck revocation before exposing any text.
         let mut end = None;
-        let mut outcome = if self.approved_search.load(Ordering::Acquire) != serial {
+        let mut outcome = if self.approvals.search.load(Ordering::Acquire) != serial {
             Err(Failure::Cancelled)
         } else if start.elapsed() >= TIMEOUT {
             Err(Failure::Timeout)
@@ -131,7 +133,7 @@ impl Session<'_> {
             let _ = self.core.apply(start.elapsed(), Action::Cancel(id));
             self.portal.terminate(pid)?;
         }
-        let status = self.portal.reap_inference(pid, &exit_pipe)?;
+        let status = self.portal.reap_worker(pid, &exit_pipe)?;
         let report = if outcome.is_ok() {
             Transfer::Complete
         } else {
@@ -141,7 +143,7 @@ impl Session<'_> {
             .core
             .apply(start.elapsed(), Event::Transfer(id, report));
         let _ = self.core.apply(start.elapsed(), Event::HelperExited(id));
-        if self.approved_search.load(Ordering::Acquire) != serial {
+        if self.approvals.search.load(Ordering::Acquire) != serial {
             outcome = Err(Failure::Cancelled);
         } else if start.elapsed() >= TIMEOUT {
             outcome = Err(Failure::Timeout);

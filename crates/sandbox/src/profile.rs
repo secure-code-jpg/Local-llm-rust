@@ -1,5 +1,5 @@
 use crate::Result;
-use std::{env, fs, path::Path};
+use std::{env, fs, io::Read, path::Path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -27,7 +27,15 @@ fn value<'a>(info: &'a str, section: &str, key: &str) -> &'a str {
 }
 
 fn info() -> Result<String> {
-    fs::read_to_string("/.flatpak-info").map_err(|_| "Flatpak required")
+    const LIMIT: usize = 64 * 1024;
+    let mut info = String::new();
+    fs::File::open("/.flatpak-info")
+        .and_then(|f| f.take(LIMIT as u64 + 1).read_to_string(&mut info))
+        .map_err(|_| "Flatpak required")?;
+    if info.len() > LIMIT {
+        return Err("oversized Flatpak context");
+    }
+    Ok(info)
 }
 
 pub fn network_granted() -> Result<bool> {

@@ -2,7 +2,7 @@
 
 ## Process boundaries
 
-One installed Flatpak contains four Rust binaries. The UI and supervisor stay alive while the window is open. The others start only on demand. The operating system reclaims the engine's address space on exit, even if the native allocator retained pages. No background daemon, listening socket or local HTTP inference API.
+One installed Flatpak contains five Rust binaries for four roles. CPU and Vulkan use separate executables. The UI and supervisor stay alive while the window is open. The others start only on demand. The operating system reclaims the engine's address space on exit, even if the native allocator retained pages. No background daemon, listening socket or local HTTP inference API.
 
 ```mermaid
 flowchart TD
@@ -43,7 +43,7 @@ Build distinct binaries to keep HTTP out of inference and native model parsing o
 
 ### Launch sequence
 
-1. Enter through the supervisor. Close stray descriptors, deny direct internet access immediately and establish only the filtered Flatpak portal connection. Complete the [seal](../SECURITY.md#supervisor-and-child-isolation) before accepting commands. Read local capability metadata without a connection test.
+1. Enter through the supervisor. Reject stray descriptors, deny direct internet access immediately and establish only the filtered Flatpak portal connection. Complete the [seal](../SECURITY.md#supervisor-and-child-isolation) before accepting commands. Read local capability metadata without a connection test.
 2. Subscribe to portal exits before starting children. Select hard-coded app binaries and a fixed child profile. Provide only required anonymous pipes and explicit read-only file exposure. Use a clean environment, standard runtime GPU/Wayland discovery and the same installed app version.
 3. Start the offline UI first. It receives a sanitized settings snapshot and the four installation states. No engine, DNS query, provider probe or automatic resume. The user can always decline a search and continue locally. The supervisor waits on events and at most one model idle deadline.
 4. Spawn the worker on Load or Send. Keep native library state inside it. A CPU retry requires the old worker to exit first. On close, revoke any transfer, stop the engine, handle outstanding file writes and acknowledge child exits. Use the portal lifetime watch as a backup.
@@ -63,7 +63,7 @@ Use separate anonymous pipes for each direction and role. Never pass an endpoint
 
 - Choose the [frame type](../crates/core/src/wire.rs) from the dedicated pipe. Version 1 wraps the direction and message, for example `{"V1":["Ui","Stop"]}`. Reuse caller-owned buffers. Only Send and Run allow prompt-sized frames. Plain tokens borrow the input until the next read. Bind each report to the generation or job associated with its pipe. A child cannot announce its own process exit.
 - On decode failure or pipe loss, close that pipe and report worker or transfer failure using its original identity. Treat UI loss as Quit. Deliver exit only on confirmed process death or definitive spawn failure.
-- Start offline unless effective permission is verified. Before calling `review`, validate the catalog offset or the exact query and immutable endpoint snapshot under [network policy](NETWORK.md). Replace the review on edit, cancel live work before changing its inputs and require fresh approval. Only Approve can consume a one-use review ID. Dispatch the exact returned job immediately or discard it. Keep the helper slot until confirmed exit.
+- Start offline unless effective permission is verified. Before calling `review`, validate the catalog offset or the exact query and immutable endpoint snapshot under [network policy](NETWORK.md). Replace the review on edit, cancel live work before changing its inputs and require fresh approval. Only Approve can consume a one-use review ID. Check for revocation after portal startup. Dispatch the exact returned job once or discard it. Keep the helper slot until the launcher exits and the output pipe closes.
 
 The portal adapter, real clock, queues, transcript, catalog checks, destination validation and data transport belong to their respective integration steps.
 

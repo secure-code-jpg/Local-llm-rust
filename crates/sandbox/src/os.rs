@@ -4,19 +4,12 @@ use std::io;
 use std::os::fd::{FromRawFd, OwnedFd};
 
 pub(super) fn start() -> io::Result<()> {
-    // Drop the directory iterator before checking the slots it listed.
-    let slots = std::fs::read_dir("/proc/self/fd")?
-        .map(|entry| entry.map(|e| e.path()))
-        .collect::<io::Result<Vec<_>>>()?;
-    for path in slots {
-        let name = path.file_name().and_then(|s| s.to_str());
-        if !matches!(name, Some("0" | "1" | "2"))
-            && match path.symlink_metadata() {
-                Ok(_) => true,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => false,
-                Err(e) => return Err(e),
-            }
-        {
+    // /proc/self/fd lists the directory iterator itself. There can be
+    // at most three other entries. After dropping the iterator, require
+    // each of 0, 1 and 2 below, so no other descriptor can be present.
+    for (index, entry) in std::fs::read_dir("/proc/self/fd")?.enumerate() {
+        entry?;
+        if index >= 4 {
             return Err(io::Error::other("unexpected inherited descriptor"));
         }
     }

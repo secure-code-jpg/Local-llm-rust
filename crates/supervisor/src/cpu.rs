@@ -123,7 +123,7 @@ impl Session<'_> {
         };
         let pid = self
             .portal
-            .spawn(role, input, output, io::stderr(), Some(fd))?;
+            .spawn(role, input, output, crate::portal::silent()?, Some(fd))?;
         let tx = self.sender.clone();
         thread::spawn(move || {
             let mut buf = vec![0; wire::CONTROL];
@@ -149,7 +149,7 @@ impl Session<'_> {
             drop(sink);
             End::Failed
         };
-        if let Err(error) = self.portal.reap_inference(pid, &exit_pipe) {
+        if let Err(error) = self.portal.reap_worker(pid, &exit_pipe) {
             if matches!(result, End::Quit | End::Invalid) {
                 return Err(error);
             }

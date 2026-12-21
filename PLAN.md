@@ -17,8 +17,9 @@ Start with [agent instructions](AGENTS.md). Track results in [progress](PROGRESS
 | 09 | Real unload, switching and recovery | High | 04, 07, 08 | L1–L5, P1 |
 | 10 | Validate Intel hardware on Wayland | High | 08, 09 | G1–G3, P1–P3 |
 | 11 | Lucy with one-shot SearXNG | Extra high | 06, 09 | W1–W4 |
-| 12 | Adversarial and performance review | Extra high | 01–11 | S1–S4, P1–P3 |
-| 13 | Reproducible Flatpak and handoff | High | 12 | B1–B3, R1 |
+| 12 | Security and performance review on CPU | Extra high | 01–09, 11 | S1–S4, CPU P1–P3 |
+| 13 | Reproducible Flatpak candidate and handoff | High | 12 | B1–B3 |
+| 14 | Repeat the full Step 12 review on Intel graphics | Extra high | 10, 12, 13 | Step 12, G1–G3, P1–P3, R1 |
 
 **Medium** covers bounded UI and build changes. **High** covers cross-component ownership, correctness and recovery. **Extra high** calls for explicit threat or failure analysis, negative tests and a second review pass. These are recommendations for the implementing LLM, not runtime settings for the four chat models.
 
@@ -87,17 +88,23 @@ Start with [agent instructions](AGENTS.md). Track results in [progress](PROGRESS
 - Return bounded excerpts to Lucy with source IDs. Build the source list from the response in trusted code. No page follow-up, arbitrary tools, retry loop, provider fallback or background probing.
 - **Exit** when a capture from a controlled endpoint contains only the approved query and fixed parameters, and hostile results cannot trigger a second request.
 
-## 12 · Review the whole system
+## 12 · Review the whole system on CPU
 
-- Rerun the security suite on a release-equivalent Flatpak. Use seeded malformed inputs, unexpected child exits, unavailable portal, permission revocation, network loss, long sessions and repeated switches. Compare steady-state CPU, GPU, memory, throughput and cold start with the isolated reference.
+- Rerun the security suite on a release-equivalent Flatpak. Use seeded malformed inputs, unexpected child exits, unavailable portal, permission revocation, network loss, long sessions and repeated switches. Compare CPU use, memory, throughput, cancellation and cold start with the isolated reference. Run synthetic GPU policy checks here. Defer physical Intel validation to Steps 10 and 14.
 - Inspect dependencies, logging, error messages, generated artifacts and permission deltas. Resolve failures and add regression cases. Keep private diagnostics local.
-- **Exit** when [the security contract](SECURITY.md) has evidence for every claim and regressions are fixed or clearly identified as blocking.
+- **Exit** when the [review checklist](docs/TESTING.md#full-system-review) records evidence for every applicable [security claim](SECURITY.md) and CPU measurement. Fix regressions or identify them as blockers. Record unavailable checks explicitly.
 
 ## 13 · Package and document
 
 - Automate only deterministic checks and the network-free build in CI. Use least-privilege read access, immutable action pins and verified build inputs. No credentials for untrusted code, no live API traffic, no weights in build artifacts.
 - Check installation, offline startup, upgrade, deletion, uninstall and crash recovery. Include source and license notices, checksums and reproducible build instructions. Document the real minimum portal/runtime and limitations.
-- Replace planned README phrasing only for verified functionality. **Exit** when all release rows pass and a reviewer can reproduce them. Tagging or publishing is a separate owner action.
+- Replace planned README phrasing only for verified functionality. **Exit** when a reviewer can reproduce B1–B3 and the candidate is ready for Step 14.
+
+## 14 · Repeat the full Step 12 review with the GPU
+
+- Use the installed candidate on a Wayland desktop with Intel integrated graphics. Confirm real Vulkan offload and repeat **every** [Step 12 check](docs/TESTING.md#full-system-review), including negative tests, log and artifact inspection, with the GPU worker enabled. Compare against CPU on the same machine and build.
+- Repeat G1–G3 and P1–P3, including pressure, device loss, fallback, long sessions and recovery. Step 10 establishes hardware behavior. Step 14 verifies the complete application after search and packaging.
+- **Exit** only after all blockers are resolved, the full review has sanitized evidence and R1 passes. Tagging or publishing is a separate owner action.
 
 ## Out of scope for the first release
 

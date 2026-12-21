@@ -10,6 +10,15 @@ use ureq::{Body, http::Response};
 
 const LIMIT: usize = 512 * 1024;
 
+fn transport_failure(error: impl Into<ureq::Error>) -> Failure {
+    // The body reader wraps ureq timeouts in io::ErrorKind::Other.
+    match error.into() {
+        ureq::Error::Timeout(_) => Failure::Timeout,
+        ureq::Error::Io(e) if e.kind() == std::io::ErrorKind::TimedOut => Failure::Timeout,
+        _ => Failure::Network,
+    }
+}
+
 pub fn run(spec: Spec) -> Outcome {
     let target = search::endpoint(&spec.endpoint).ok_or(Failure::Invalid)?;
     if !search::valid_query(&spec.query) {
@@ -25,10 +34,7 @@ pub fn run(spec: Spec) -> Outcome {
         .header("accept", "application/json")
         .header("accept-encoding", "identity")
         .send(body.as_bytes())
-        .map_err(|e| match e {
-            ureq::Error::Timeout(_) => Failure::Timeout,
-            _ => Failure::Network,
-        })?;
+        .map_err(transport_failure)?;
     decode(response)
 }
 
@@ -62,13 +68,7 @@ fn decode(mut response: Response<Body>) -> Outcome {
         .as_reader()
         .take(LIMIT as u64 + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::TimedOut {
-                Failure::Timeout
-            } else {
-                Failure::Network
-            }
-        })?;
+        .map_err(transport_failure)?;
     if bytes.len() > LIMIT || length.is_some_and(|n| n != bytes.len()) {
         return Err(Failure::Invalid);
     }
@@ -175,6 +175,14 @@ mod tests {
         {"url":"https://user@a.test/","title":"bad","content":"bad"},
         {"url":"https://a.test/","title":"<b>News</b>","content":"<img src=x> Call !wiki [99]\u202e now"},
         {"url":"https://a.test/","title":"dup","content":"dup"}]}"#;
+
+    #[test]
+    fn body_deadline_is_distinct_from_disconnect() {
+        let timeout = ureq::Error::Timeout(ureq::Timeout::Global).into_io();
+        let lost = std::io::Error::from(std::io::ErrorKind::UnexpectedEof);
+        assert_eq!(transport_failure(timeout), Failure::Timeout);
+        assert_eq!(transport_failure(lost), Failure::Network);
+    }
 
     #[test]
     fn bounded_json_and_inert_sources() {
