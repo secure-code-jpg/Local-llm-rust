@@ -213,6 +213,20 @@ impl Child {
         })
     }
 
+    fn stall(&mut self) -> Result<()> {
+        self.input
+            .write_all(&[0, 0, 0])
+            .map_err(|_| "stall probe")?;
+        let mut ack = [0];
+        self.output
+            .read_exact(&mut ack)
+            .map_err(|_| "stall acknowledgment")?;
+        if ack != [OK] {
+            return Err("stall failed");
+        }
+        Ok(())
+    }
+
     fn finish(mut self, portal: &Portal) -> Result<()> {
         self.input
             .write_all(&frame(self.role))
@@ -242,23 +256,12 @@ pub fn run(portal: &Portal, _store: storage::Store) -> Result<()> {
     }
     if env::var("PROOF_CASE").as_deref() == Ok("abrupt") {
         let mut child = Child::start(portal, Role::Cpu)?;
-        child
-            .input
-            .write_all(&[0, 0, 0])
-            .map_err(|_| "stall probe")?;
-        let mut ack = [0];
-        child
-            .output
-            .read_exact(&mut ack)
-            .map_err(|_| "stall acknowledgment")?;
-        if ack != [OK] {
-            return Err("stall failed");
-        }
+        child.stall()?;
         println!("holding");
         io::stdout().flush().map_err(|_| "flush")?;
         // Simulate abrupt parent loss while the worker is ignoring its input.
         io::stdin()
-            .read_exact(&mut ack)
+            .read_exact(&mut [0])
             .map_err(|_| "parent control")?;
         std::process::exit(23);
     }
@@ -270,6 +273,16 @@ pub fn run(portal: &Portal, _store: storage::Store) -> Result<()> {
         cpu.finish(portal)?;
         transfer.finish(portal)?;
         eprintln!("Authorized loopback complete");
+        // Exercise the production watchdog against a worker ignoring EOF.
+        let mut stuck = Child::start(portal, Role::Cpu)?;
+        stuck.stall()?;
+        drop(stuck.input);
+        if portal.reap_inference(stuck.pid, &stuck.output)? == 0 {
+            return Err("stalled worker escaped termination");
+        }
+        drop(stuck.output);
+        Child::start(portal, Role::Cpu)?.finish(portal)?;
+        eprintln!("Stalled inference terminated and pipe closed before replacement");
         // Cancel a sandbox blocked before its first byte of authorized traffic.
         let mut stalled = Child::start(portal, Role::Transfer)?;
         portal.terminate(stalled.pid)?;

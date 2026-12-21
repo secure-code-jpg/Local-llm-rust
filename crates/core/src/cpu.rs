@@ -75,6 +75,7 @@ impl Message for Request {
 #[serde(deny_unknown_fields)]
 pub enum Client {
     Cpu(Request),
+    Background(Id, bool),
     Models(downloads::Request),
 }
 impl Message for Client {
@@ -83,7 +84,7 @@ impl Message for Client {
     fn valid(&self, size: usize) -> bool {
         match self {
             Self::Cpu(request) => request.valid(size),
-            Self::Models(_) => size <= downloads::FRAME - 4,
+            Self::Background(..) | Self::Models(_) => size <= downloads::FRAME - 4,
         }
     }
 }
@@ -178,6 +179,8 @@ impl<S: Serialize + AsRef<str>> Message for Reply<S> {
 pub enum Notice {
     Inventory(downloads::Status),
     Worker(Id, Reply),
+    IdleExpired(Id),
+    ExitUnconfirmed(Id),
     Exited(Id, bool),
 }
 impl Message for Notice {

@@ -14,6 +14,7 @@ proof = []
 
 [dependencies]
 gio = { version = "=0.22.11", default-features = false }
+rustix = { version = "=1.1.6", features = ["event", "time"] }
 sandbox = { path = "../sandbox" }
 local-llm-core = { path = "../core" }
 storage = { path = "../storage" }

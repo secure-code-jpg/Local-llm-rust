@@ -37,7 +37,7 @@ packaging/proof.sh target/debug/supervisor
 
 The test build uses a separate `io.github.secure_code_jpg.LocalLlm.Proof` installation with the same three grants. It uses synthetic files, one local TCP listener on 127.0.0.1 port 38567 and a temporary user override scoped to the proof ID. The driver refuses an existing override. Discard the test account afterward.
 
-The installed checks exercise the real Flatpak portal, not a mock. They test the UI and worker profiles with dummy binaries. The proof also cancels a waiting transfer via SpawnSignal and checks its exit and closed byte pipe. B1 separately checks release UI startup and refusal of direct helper launch. A headless run can verify the DRI grant and deny display access to a GPU worker. Validate device access, driver behavior and actual offload on hardware before enabling Vulkan. No external DNS query, prompt, model or search provider is involved.
+The installed checks exercise the real Flatpak portal, not a mock. They test the UI and worker profiles with dummy binaries. For L5 the proof stalls a CPU child that ignores input closure. It runs the production shutdown watchdog and requires a nonzero exit and a closed response pipe before starting a replacement. The proof also cancels a waiting transfer via SpawnSignal and checks its exit and closed byte pipe. B1 separately checks release UI startup and refusal of direct helper launch. A headless run can verify the DRI grant and deny display access to a GPU worker. Validate device access, driver behavior and actual offload on hardware before enabling Vulkan. No external DNS query, prompt, model or search provider is involved.
 
 ## Build and containment
 
@@ -103,6 +103,8 @@ For an explicitly authorized live test only, dispatch the Flatpak workflow on a 
 ## Intel hardware checks
 
 Step 10 covers G1–G3 below and the [P1–P3 measurements](#performance-and-release) on a Wayland desktop with Intel integrated graphics. Use the installed preview, an already verified Fast model and networking revoked. Keep device details and raw traces local.
+
+- [ ] **Step 09 · Recovery.** Run L4–L5 and P1–P2 with the installed presets. Include all four, alternating Fast and Large for ten cycles. Leave an active response unfocused for over two minutes. Confirm it finishes, then check the full idle interval without frames, refocus before expiry, suspend across expiry and restore during teardown. Verify that return alone leaves the worker unloaded and the next explicit message rebuilds context. Check private memory, mappings and GPU allocations after exit.
 
 - [ ] **G1 · Placement and activity.** Start on CPU, then unload and enable **Try Intel integrated graphics (Vulkan)** in Settings. Confirm the Intel Vulkan label, nonzero GPU layer count and 2048-token context. Correlate generation with activity from the worker in an Intel GPU monitor. Check that no software renderer is selected. Confirm the window stays responsive, Esc stops output and Unload ends GPU activity.
 - [ ] **G2 · Constrained run.** In an isolated test session use a memory limit that forces a smaller fit or refusal. Observe the worker sequence. Require exit before each replacement, at most one smaller Vulkan attempt and at most one CPU attempt. Keep the same model and context. Check missing or unsupported GPU operations and device loss during a reply. The chat must survive without automatic replay. Verify a fresh request on CPU.

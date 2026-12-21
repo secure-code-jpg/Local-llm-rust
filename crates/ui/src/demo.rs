@@ -78,6 +78,9 @@ impl Default for Session {
 }
 
 impl Session {
+    pub fn blocked(&self) -> bool {
+        self.cpu.as_ref().is_some_and(|cpu| cpu.blocked)
+    }
     pub fn busy(&self) -> bool {
         self.task.is_some() || self.cpu.as_ref().and_then(|c| c.status()).is_some()
     }
@@ -117,17 +120,25 @@ impl Session {
     pub fn deadline(&self) -> Option<Duration> {
         [
             self.task.as_ref().map(|t| t.0),
-            self.core.idle_timer().map(|t| t.at),
+            self.demo_idle().map(|t| t.at),
             self.transfer.map(|t| t.1),
         ]
         .into_iter()
         .flatten()
         .min()
     }
+    // The supervisor owns the live worker's clock, even when Wayland stops painting.
+    fn demo_idle(&self) -> Option<local_llm_core::Timer> {
+        self.core.idle_timer().filter(|_| self.cpu.is_none())
+    }
     pub fn focus(&mut self, foreground: bool, now: Duration) {
         self.tick(now);
         if foreground == self.background {
             self.background = !foreground;
+            if let Some(cpu) = &self.cpu {
+                cpu.background(self.background);
+                return;
+            }
             self.apply(
                 if foreground {
                     Action::Foreground
@@ -139,7 +150,7 @@ impl Session {
         }
     }
     pub fn tick(&mut self, now: Duration) {
-        if let Some(timer) = self.core.idle_timer()
+        if let Some(timer) = self.demo_idle()
             && now >= timer.at
         {
             self.apply(timer, now);
@@ -213,7 +224,7 @@ impl Session {
         true
     }
     pub fn stop(&mut self, now: Duration) {
-        if self.busy() {
+        if self.busy() && !self.blocked() {
             if self.cpu.as_ref().is_none_or(|cpu| cpu.awaiting_load())
                 && let Some((_, answer)) = self.turns.last_mut()
                 && (answer.is_empty() || matches!(self.task, Some((_, Task::Stream(..)))))
@@ -235,10 +246,14 @@ impl Session {
         }
         if let Some(cpu) = &mut self.cpu {
             if let Some(cmd) = out.engine {
-                if matches!(cmd, Command::Load { .. }) {
-                    self.unloaded = false;
-                }
+                let loading = matches!(cmd, Command::Load { .. });
                 cpu.dispatch(cmd, &self.turns, &mut self.note);
+                if loading {
+                    self.unloaded = false;
+                    if self.background {
+                        cpu.background(true);
+                    }
+                }
             }
             return;
         }
