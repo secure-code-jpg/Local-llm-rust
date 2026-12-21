@@ -1,6 +1,6 @@
 # Progress
 
-**4 of 13 steps verified.** Step 09 moves live idle unloading to the supervisor. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
+**4 of 13 steps verified.** Step 11 adds optional one-shot SearXNG search for Lucy. Step 10 remains pending. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
@@ -14,9 +14,15 @@
 | 08 | Vulkan | Implemented | [Flatpak CI](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50657253396) passed. Hardware validation is Step 10. |
 | 09 | Memory recovery | In progress | Installed watchdog proof and [Step 10 residency and idle checks](docs/TESTING.md#intel-hardware-checks) |
 | 10 | Intel hardware validation | Pending | [G1–G3](docs/TESTING.md#intel-hardware-checks) and P1–P3 on the owner’s Wayland desktop |
-| 11 | SearXNG | Pending | One-request capture and hostile-result tests |
+| 11 | SearXNG | Implemented | Loopback capture and hostile-response tests passed. Installed W1–W4 checks remain open. |
 | 12 | Security and performance | Pending | Review and sanitized measurements |
 | 13 | Packaging | Pending | Reproducible install and release checklist |
+
+## Step 11 · 2026-12-21
+
+- **Implemented.** Lucy uses a locally editable query, an explicit endpoint and one approval per POST. The existing network helper returns at most five checked excerpts. The offline answer excludes earlier turns. No new Flatpak grants, package versions or model downloads.
+- **Checked.** Formatting, strict Clippy and 29 tests passed across core, supervisor, transfer and UI. A separate [loopback capture](docs/TESTING.md#controlled-search-capture) confirmed the exact form and a single connection for each of two fixtures, including a hostile response and a redirect. The UI test dropped late results, ignored a fabricated citation and sent no follow-up. The frozen dependency graph remains Wayland-only.
+- **Remaining.** No installed Flatpak search run, external server or Lucy weights were used. Exercise W1–W4 with a controlled SearXNG instance during Step 12, including cancellation during DNS and stalled reads. Step 10 hardware measurements are deferred.
 
 ## Step 09 · 2026-12-20
 

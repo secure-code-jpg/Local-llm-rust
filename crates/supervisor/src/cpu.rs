@@ -1,8 +1,11 @@
 //! A single supervisor owner serializes loads and exits. Bounded pipe threads
 //! keep slow readers out of cancellation and exit handling.
+#[path = "search.rs"]
+mod search;
+
 use super::{Session, Signal, idle::Alarm};
 use local_llm_core::{
-    BACKGROUND_IDLE, Command, Id, Model,
+    Action, BACKGROUND_IDLE, Command, Event, Id, Model, Worker,
     cpu::{ANSWER, Attempt, Notice, Reply, ToWorker, send},
     downloads::Request,
     wire,
@@ -52,6 +55,13 @@ impl Session<'_> {
         vulkan: bool,
     ) -> Result<()> {
         self.background = false;
+        // The supervisor owns the network state machine. Bind it to this
+        // verified worker independently of the UI's generation counter.
+        let Some(Command::Load { generation, .. }) =
+            self.core.apply(Duration::ZERO, Action::Load(model)).engine
+        else {
+            return Err("worker slot busy");
+        };
         let result = match models.verify(model, || self.cancel_load.load(Ordering::Acquire)) {
             Ok(mut lease) => {
                 let mut attempt = if vulkan {
@@ -65,7 +75,7 @@ impl Session<'_> {
                     }
                     // session returns only after a matching portal exit. A lost
                     // portal propagates out and cannot authorize a replacement.
-                    let end = self.session(id, &mut lease, attempt)?;
+                    let end = self.session(id, &mut lease, attempt, generation)?;
                     let End::LoadFailed(planned) = end else {
                         break end;
                     };
@@ -77,6 +87,9 @@ impl Session<'_> {
             }
             Err(_) => End::Failed,
         };
+        let _ = self
+            .core
+            .apply(Duration::ZERO, Event::EngineExited(generation));
         if matches!(result, End::Invalid) {
             return Err("invalid control pipe");
         }
@@ -90,7 +103,13 @@ impl Session<'_> {
             .map_err(|_| "UI stalled")
     }
 
-    fn session(&mut self, id: Id, lease: &mut Handoff<'_>, attempt: Attempt) -> Result<End> {
+    fn session(
+        &mut self,
+        id: Id,
+        lease: &mut Handoff<'_>,
+        attempt: Attempt,
+        generation: Id,
+    ) -> Result<End> {
         let (input, mut sink) = io::pipe().map_err(|_| "input pipe")?;
         let (mut source, output) = io::pipe().map_err(|_| "output pipe")?;
         let Ok(fd) = lease.exposure() else {
@@ -120,7 +139,7 @@ impl Session<'_> {
                 && send(&mut sink, &attempt, &mut [0; 1024]).is_ok()
             {
                 let context = storage::artifact(binding.model).context_tokens;
-                self.drive(id, lease, writer(sink, 2), attempt, context)
+                self.drive(id, lease, writer(sink, 2), attempt, context, generation)
                     .unwrap_or(End::Failed)
             } else {
                 drop(sink);
@@ -173,6 +192,7 @@ impl Session<'_> {
         worker: SyncSender<ToWorker>,
         attempt: Attempt,
         context: u32,
+        policy_id: Id,
     ) -> Result<End> {
         let mut ready = false;
         let mut planned = None;
@@ -224,6 +244,16 @@ impl Session<'_> {
                 Signal::Lost(g, a) if (g, a) == (id, attempt) => return Ok(lost()),
                 Signal::Ui(Request::Lock(locked)) => self.lock(locked),
                 Signal::Invalid => return Ok(End::Invalid),
+                Signal::Search(g, serial, spec) if g == id && ready && active.is_none() => {
+                    self.idle(false)?;
+                    let Ok(result) = self.search(id, attempt, serial, spec) else {
+                        return Ok(End::Invalid);
+                    };
+                    if let Some(end) = result {
+                        return Ok(end);
+                    }
+                    self.idle(true)?;
+                }
                 Signal::Cpu(request) => {
                     match request.command {
                         Command::Shutdown(g) if g == id => return Ok(End::Closed),
@@ -265,6 +295,12 @@ impl Session<'_> {
                             if !ready && planned == Some(p.gpu_layers) && context == p.context =>
                         {
                             lease.exposure().map_err(|_| "model changed")?;
+                            let status = self
+                                .core
+                                .apply(Duration::ZERO, Event::Worker(policy_id, Worker::Ready));
+                            if status.fault.is_some() {
+                                return Err("invalid worker state");
+                            }
                             ready = true;
                             deadline = None;
                             self.idle(true)?;

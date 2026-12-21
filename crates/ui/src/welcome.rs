@@ -1,9 +1,14 @@
 use crate::demo::{Install, LIMIT, MODELS, NAMES, Session};
 use crate::downloads::Downloads;
+use crate::live::search::QUESTION;
 use eframe::egui::{
     self, Button, Color32, Frame, Key, Modifiers, RichText, ScrollArea, TextEdit, Ui,
 };
-use local_llm_core::{Action, downloads::Request};
+use local_llm_core::{
+    Action, Model,
+    downloads::Request,
+    search::{self, Spec},
+};
 use std::{
     sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
@@ -49,6 +54,7 @@ struct Prefs {
     history: bool,
     locked: bool,
     endpoint: String,
+    local: bool,
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -62,6 +68,7 @@ impl Default for Prefs {
             history: false,
             locked: false,
             endpoint: String::new(),
+            local: false,
         }
     }
 }
@@ -74,6 +81,7 @@ pub struct App {
     tab: usize,
     selected: usize,
     draft: String,
+    query: Option<String>,
     prefs: Prefs,
     confirm: Option<usize>,
     focus_editor: bool,
@@ -123,6 +131,7 @@ impl App {
             tab: 0,
             selected: 2,
             draft: String::new(),
+            query: None,
             prefs: Prefs::default(),
             confirm: None,
             focus_editor: false,
@@ -132,11 +141,69 @@ impl App {
     }
     fn navigate(&mut self, tab: usize) {
         self.downloads.dismiss();
+        self.query = None;
         self.tab = tab;
         self.confirm = None;
         self.focus_editor = tab == 0;
     }
+    fn endpoint(&self) -> Option<&str> {
+        if self.prefs.local {
+            Some(search::LOCAL)
+        } else {
+            let raw = self.prefs.endpoint.as_str();
+            (raw != search::LOCAL && search::endpoint(raw).is_some()).then_some(raw)
+        }
+    }
+
+    fn review(&mut self, ui: &mut Ui, s: &mut Session, now: Duration) {
+        ScrollArea::vertical().id_salt("review").show(ui, |ui| {
+            ui.heading("Web search · Lucy");
+            hint(ui, "Only the query below goes to SearXNG. Even a local server can forward it to other engines. Remove private details.");
+            let Some(query) = &mut self.query else { return };
+            let edited = ui.add(TextEdit::singleline(query).char_limit(512).desired_width(f32::INFINITY).hint_text("Enter search terms")).changed();
+            let valid = search::valid_query(query);
+            ui.strong("Exact query");
+            ui.add(egui::Label::new(query.as_str()).wrap());
+            if !valid {
+                hint(ui, "Use words and spaces, up to 512 bytes. No URLs, commands or surrounding spaces.");
+            }
+            ui.strong("SearXNG endpoint");
+            let endpoint = self.endpoint();
+            ui.add(egui::Label::new(endpoint.unwrap_or("Set an endpoint in Settings.")).wrap());
+            let configured = endpoint.is_some();
+            let ready = s.loaded == Some(Model::Search as usize) && !s.busy();
+            if !ready && !s.busy() && ui.button("Load Lucy").clicked() {
+                s.apply(Action::Load(Model::Search), now);
+            }
+            ui.horizontal_wrapped(|ui| {
+                let can = ready && !edited && valid && configured && self.downloads.status.permitted
+                    && !self.prefs.locked && s.turns.len() < 32;
+                if ui.add_enabled(can, primary("Search once")).clicked() && can
+                    && let (Some(cpu), Some(query)) = (&mut s.cpu, self.query.take())
+                    && let Some(endpoint) = self.endpoint() {
+                    cpu.search(Spec { endpoint: endpoint.to_owned(), query }, &mut self.draft);
+                    s.note = "";
+                }
+                if ui.button("Cancel").clicked() {
+                    self.query = None;
+                    if s.busy() { s.stop(now); }
+                }
+            });
+        });
+    }
+
     fn chat(&mut self, ui: &mut Ui, s: &mut Session, now: Duration) {
+        if self.query.is_some() {
+            self.review(ui, s, now);
+            return;
+        }
+        if s.cpu.as_ref().is_some_and(|cpu| cpu.web.pending.is_some()) {
+            ui.heading("Waiting for SearXNG");
+            if ui.button("Cancel search · Esc").clicked() {
+                s.stop(now);
+            }
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
             for (i, label) in NAMES.iter().enumerate() {
                 if ui
@@ -248,6 +315,29 @@ impl App {
                         {
                             response.request_focus();
                         }
+                        if MODELS[self.selected] == Model::Search && s.cpu.is_some() {
+                            if !self.downloads.status.permitted {
+                                hint(ui, "Web search unavailable without Flatpak network access.");
+                            } else if self.prefs.locked || self.endpoint().is_none() {
+                                if ui.button("Web search settings").clicked() {
+                                    self.navigate(2);
+                                }
+                            } else if self.draft.len() > QUESTION {
+                                hint(ui, "Web search questions can be up to 2,048 bytes.");
+                            } else if ui
+                                .add_enabled(can && !enter, Button::new("Web search…"))
+                                .clicked()
+                            {
+                                self.query = Some(if search::valid_query(&self.draft) {
+                                    self.draft.clone()
+                                } else {
+                                    String::new()
+                                });
+                                if s.loaded != Some(self.selected) {
+                                    s.apply(Action::Load(Model::Search), now);
+                                }
+                            }
+                        }
                     }
                     hint(
                         ui,
@@ -314,6 +404,13 @@ impl App {
                         .wrap()
                         .selectable(true),
                     );
+                    if let Some(hits) = s.cpu.as_ref().and_then(|cpu| cpu.web.sources_for(i)) {
+                        ui.strong("Sources · excerpts only");
+                        for hit in hits {
+                            ui.add(egui::Label::new(hit.label.as_str()).wrap());
+                            ui.add(egui::Label::new(hit.url.as_str()).wrap().selectable(true));
+                        }
+                    }
                     ui.separator();
                 }
             });
@@ -427,6 +524,33 @@ impl App {
             });
         }
     }
+    fn web_settings(&mut self, ui: &mut Ui, s: &Session) {
+        ui.strong("Web search");
+        ui.label("SearXNG endpoint");
+        ui.add_enabled_ui(
+            !s.cpu.as_ref().is_some_and(|cpu| cpu.web.pending.is_some()),
+            |ui| {
+                ui.radio_value(&mut self.prefs.local, true, search::LOCAL);
+                ui.radio_value(&mut self.prefs.local, false, "Custom HTTPS");
+                ui.add_enabled(
+                    !self.prefs.local,
+                    TextEdit::singleline(&mut self.prefs.endpoint)
+                        .char_limit(512)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("https://example.org/search"),
+                );
+            },
+        );
+        hint(
+            ui,
+            if self.endpoint().is_none() {
+                "Search disabled. Select a local server or enter a canonical HTTPS address ending in /search."
+            } else {
+                "Use a trusted server with JSON enabled. Select Search (Lucy) in Chat and review each query. Settings last until you quit."
+            },
+        );
+    }
+
     fn settings(&mut self, ui: &mut Ui, s: &mut Session) {
         ui.heading("Settings");
         let can_change = !s.busy() && s.loaded.is_none();
@@ -446,7 +570,7 @@ impl App {
                 ui,
                 "Model presets set context and output limits. Decoding is greedy.",
             );
-            hint(ui, "History is session-only. Search is disabled.");
+            hint(ui, "History is session-only.");
             hint(
                 ui,
                 "Idle models unload after two minutes without focus. Returning never reloads a model.",
@@ -455,8 +579,12 @@ impl App {
                 .checkbox(&mut self.prefs.locked, "Lock offline")
                 .changed()
             {
+                if self.prefs.locked && cpu.web.pending.is_some() {
+                    cpu.cancel_search();
+                }
                 self.downloads.request(Request::Lock(self.prefs.locked));
             }
+            self.web_settings(ui, s);
             return;
         }
         hint(
@@ -495,14 +623,6 @@ impl App {
             }
             ui.checkbox(&mut p.history, "Save local history (preview only)");
             hint(ui, "No history is saved in this build.");
-            ui.label("SearXNG endpoint");
-            ui.add(
-                TextEdit::singleline(&mut p.endpoint)
-                    .char_limit(512)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("https://example.org/search"),
-            );
-            hint(ui, "Web search is disabled. Use a sample address only.");
         });
         hint(
             ui,
@@ -514,6 +634,7 @@ impl App {
                 ..Prefs::default()
             };
         }
+        self.web_settings(ui, s);
     }
 }
 
@@ -552,6 +673,9 @@ impl App {
         let mut s = shared.0.lock().unwrap();
         let now = self.start.elapsed();
         let before = s.deadline();
+        if let Some(question) = s.cpu.as_mut().and_then(|cpu| cpu.web.restore.take()) {
+            self.draft = question;
+        }
         if let Some(status) = s.inventory.take() {
             use local_llm_core::downloads::Local;
             self.downloads.refresh(status);
@@ -584,7 +708,11 @@ impl App {
             .ctx()
             .input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
-            if self.downloads.dismiss() || self.confirm.is_some() {
+            if self.query.take().is_some() {
+                if s.busy() {
+                    s.stop(now);
+                }
+            } else if self.downloads.dismiss() || self.confirm.is_some() {
                 self.confirm = None;
             } else if self.downloads.busy() {
                 self.downloads.cancel();
@@ -615,11 +743,15 @@ impl App {
                 });
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
-                        RichText::new(if self.prefs.locked || !self.downloads.status.permitted {
-                            "Local only"
-                        } else {
-                            "Offline chat"
-                        })
+                        RichText::new(
+                            if s.cpu.as_ref().is_some_and(|cpu| cpu.web.pending.is_some()) {
+                                "Web search"
+                            } else if self.prefs.locked || !self.downloads.status.permitted {
+                                "Local only"
+                            } else {
+                                "Offline chat"
+                            },
+                        )
                         .color(MINT),
                     );
                     let model = s.loaded.map_or("No weights", |i| NAMES[i]);
@@ -653,6 +785,9 @@ impl App {
                 });
                 if !s.note.is_empty() {
                     hint(ui, s.note);
+                }
+                if s.cpu.as_ref().is_some_and(|cpu| cpu.web.pending.is_some()) {
+                    ui.add(egui::Label::new(self.endpoint().unwrap_or("SearXNG")).wrap());
                 }
                 self.downloads.banner(ui);
                 if let Some((i, _)) = s.transfer {

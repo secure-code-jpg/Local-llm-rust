@@ -117,10 +117,10 @@ fn download() -> Review {
 }
 
 fn search() -> Review {
-    Review::Search {
-        endpoint_revision: 1,
+    Review::Search(local_llm_core::search::Spec {
+        endpoint: local_llm_core::search::LOCAL.into(),
         query: "synthetic".into(),
-    }
+    })
 }
 
 #[test]

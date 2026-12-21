@@ -11,8 +11,10 @@ use local_llm_core::{
     Action, Command, Event, Id, Model, NetworkCommand, Review, State, Transfer,
     cpu::{Attempt, Client, Notice, Reply, Request as CpuRequest},
     downloads::{
-        Download, FRAME, Headers, Local, MODELS, Problem, Progress, Request, Status, send,
+        Download, FRAME, Headers, Local, MODELS, Operation, Problem, Progress, Request, Status,
+        send,
     },
+    search::{Outcome, Spec},
     wire,
 };
 use sandbox::{Result, Role};
@@ -20,7 +22,7 @@ use std::{
     io::{self, ErrorKind, PipeWriter},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, SyncSender},
     },
     time::{Duration, Instant},
@@ -32,6 +34,9 @@ const EXIT: Duration = Duration::from_secs(3);
 
 enum Signal {
     Ui(Request),
+    Search(Id, u64, Spec),
+    CancelSearch(u64),
+    SearchResult(Id, Outcome),
     Cpu(CpuRequest),
     Background(Id, bool),
     Wake,
@@ -83,6 +88,7 @@ struct Session<'a> {
     closed: bool,
     output: SyncSender<Notice>,
     cancel_load: Arc<AtomicBool>,
+    approved_search: Arc<AtomicU64>,
     sender: SyncSender<Signal>,
     events: Receiver<Signal>,
 }
@@ -119,7 +125,10 @@ impl Session<'_> {
                     continue;
                 }
                 // Only stale data or cancellation may trail a confirmed exit.
-                Signal::Background(..)
+                Signal::Search(..)
+                | Signal::CancelSearch(_)
+                | Signal::SearchResult(..)
+                | Signal::Background(..)
                 | Signal::Wake
                 | Signal::Output(..)
                 | Signal::Lost(..)
@@ -197,7 +206,8 @@ impl Session<'_> {
             .portal
             .spawn(Role::Transfer, read, data, metadata, None)?;
         // The pipe is empty, and the entire request fits in PIPE_BUF.
-        send(input, &Download { model, offset }).map_err(|_| "transfer startup failed")?;
+        send(input, &Operation::Download(Download { model, offset }))
+            .map_err(|_| "transfer startup failed")?;
         Ok(pid)
     }
 
@@ -387,14 +397,40 @@ pub fn run(portal: &Portal, store: Store) -> Result<()> {
     let output = cpu::writer(output, 64);
     let cancel_load = Arc::new(AtomicBool::new(false));
     let cancel = cancel_load.clone();
+    // A cancel or a newer review must also invalidate a request while
+    // the portal owner is blocked inside Spawn.
+    let approved_search = Arc::new(AtomicU64::new(0));
+    let approval = approved_search.clone();
     let ui = portal.spawn(Role::Ui, input, writer, io::stderr(), None)?;
     let (sender, events) = mpsc::sync_channel(8);
     let tx = sender.clone();
     std::thread::spawn(move || {
         let mut scratch = vec![0; wire::PROMPT];
+        let mut last_search = 0;
         loop {
             match wire::read::<Client>(&mut reader, &mut scratch) {
-                Ok(Client::Models(request)) => notify(&tx, Signal::Ui(request)),
+                Ok(Client::Search(g, serial, spec)) => {
+                    if serial <= last_search {
+                        approval.store(0, Ordering::Release);
+                        notify(&tx, Signal::Invalid);
+                        return;
+                    }
+                    last_search = serial;
+                    approval.store(serial, Ordering::Release);
+                    notify(&tx, Signal::Search(g, serial, spec));
+                }
+                Ok(Client::CancelSearch(serial)) => {
+                    if serial == last_search {
+                        approval.store(0, Ordering::Release);
+                        notify(&tx, Signal::CancelSearch(serial));
+                    }
+                }
+                Ok(Client::Models(request)) => {
+                    if matches!(request, Request::Lock(true)) {
+                        approval.store(0, Ordering::Release);
+                    }
+                    notify(&tx, Signal::Ui(request));
+                }
                 Ok(Client::Background(id, hidden)) => notify(&tx, Signal::Background(id, hidden)),
                 Ok(Client::Cpu(request)) => {
                     match request.command {
@@ -407,6 +443,7 @@ pub fn run(portal: &Portal, store: Store) -> Result<()> {
                     notify(&tx, Signal::Cpu(request));
                 }
                 Err(e) => {
+                    approval.store(0, Ordering::Release);
                     cancel.store(true, Ordering::Release);
                     notify(
                         &tx,
@@ -424,6 +461,7 @@ pub fn run(portal: &Portal, store: Store) -> Result<()> {
     let mut session = Session {
         portal,
         cancel_load,
+        approved_search,
         sender,
         events,
         output,

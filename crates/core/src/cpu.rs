@@ -1,6 +1,6 @@
 //! Bounded text-only inference protocol. Model identity travels separately from text.
 use super::{
-    Command, Id, downloads,
+    Command, Id, downloads, search,
     wire::{self, Direction, Message},
 };
 use serde::{Deserialize, Serialize};
@@ -77,6 +77,8 @@ pub enum Client {
     Cpu(Request),
     Background(Id, bool),
     Models(downloads::Request),
+    Search(Id, u64, search::Spec),
+    CancelSearch(u64),
 }
 impl Message for Client {
     const DIRECTION: Direction = Direction::Ui;
@@ -84,7 +86,10 @@ impl Message for Client {
     fn valid(&self, size: usize) -> bool {
         match self {
             Self::Cpu(request) => request.valid(size),
-            Self::Background(..) | Self::Models(_) => size <= downloads::FRAME - 4,
+            Self::Search(_, _, spec) => size <= downloads::JOB_FRAME - 4 && spec.valid(),
+            Self::CancelSearch(_) | Self::Background(..) | Self::Models(_) => {
+                size <= downloads::FRAME - 4
+            }
         }
     }
 }
@@ -178,6 +183,7 @@ impl<S: Serialize + AsRef<str>> Message for Reply<S> {
 #[serde(deny_unknown_fields)]
 pub enum Notice {
     Inventory(downloads::Status),
+    Search(u64, search::Outcome),
     Worker(Id, Reply),
     IdleExpired(Id),
     ExitUnconfirmed(Id),
@@ -189,6 +195,7 @@ impl Message for Notice {
         match self {
             Self::Worker(_, Reply::Planned(_)) => false,
             Self::Worker(_, reply) => reply.valid(size),
+            Self::Search(_, result) => search::valid_outcome(result),
             Self::Inventory(_) => size <= downloads::FRAME - 4,
             _ => size <= wire::CONTROL,
         }

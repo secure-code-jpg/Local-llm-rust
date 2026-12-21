@@ -4,6 +4,7 @@
 pub mod cpu;
 pub mod downloads;
 mod network;
+pub mod search;
 pub mod wire;
 
 use serde::{Deserialize, Serialize};
