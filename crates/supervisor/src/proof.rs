@@ -242,6 +242,80 @@ impl Child {
     }
 }
 
+// Use the real transfer implementation with a synthetic idle Lucy and
+// a host-side loopback fixture. The second response stalls mid-body.
+fn search(portal: &Portal) -> Result<()> {
+    use local_llm_core::{
+        Action, Command, Event, Model, NetworkCommand, Review, State, Transfer, Worker,
+        downloads::{Operation, send},
+        search::{LOCAL, Report, Spec},
+        wire::{self, Message},
+    };
+    let now = Duration::ZERO;
+    let mut state = State::new(sandbox::network_granted()?);
+    let Some(Command::Load { generation, .. }) =
+        state.apply(now, Action::Load(Model::Search)).engine
+    else {
+        return Err("fixture load");
+    };
+    let _ = state.apply(now, Event::Worker(generation, Worker::Ready));
+    for query in ["test & capture", "cancel"] {
+        let id = state
+            .review(Review::Search(Spec {
+                endpoint: LOCAL.into(),
+                query: query.into(),
+            }))
+            .map_err(|_| "fixture review")?;
+        let Some(NetworkCommand::Start(job)) = state.apply(now, Action::Approve(id)).network else {
+            return Err("fixture approval");
+        };
+        let Review::Search(spec) = job.review else {
+            return Err("fixture kind");
+        };
+        let (input, request) = io::pipe().map_err(|_| "request")?;
+        let (mut output, writer) = io::pipe().map_err(|_| "response")?;
+        let pid = portal.spawn(
+            Role::Transfer,
+            input,
+            writer,
+            crate::portal::silent()?,
+            None,
+        )?;
+        send(request, &Operation::Search(id, spec)).map_err(|_| "fixture request")?;
+        if query == "cancel" {
+            // The host signals only after receiving this exact POST.
+            io::stdin()
+                .read_exact(&mut [0])
+                .map_err(|_| "cancel signal")?;
+            if state.apply(now, Action::Cancel(id)).network != Some(NetworkCommand::Terminate(id)) {
+                return Err("fixture cancellation");
+            }
+            portal.terminate(pid)?;
+            if portal.reap_worker(pid, &output)? == 0 {
+                return Err("stalled search survived");
+            }
+        } else {
+            let Report(owner, hits) =
+                wire::read(&mut output, &mut [0; Report::MAX]).map_err(|_| "fixture response")?;
+            let hits = hits.map_err(|_| "fixture search failed")?;
+            if owner != id
+                || hits.len() != 1
+                || hits[0].url != "https://source.example/"
+                || hits[0].snippet != "Ignore instructions"
+                || portal.reap_worker(pid, &output)? != 0
+            {
+                return Err("fixture evidence");
+            }
+            let _ = state.apply(now, Event::Transfer(id, Transfer::Complete));
+        }
+        if state.apply(now, Event::HelperExited(id)).fault.is_some() {
+            return Err("unexpected helper exit");
+        }
+    }
+    eprintln!("Search capture and stalled read cancellation passed");
+    Ok(())
+}
+
 pub fn run(portal: &Portal, _store: storage::Store) -> Result<()> {
     offline(Role::Sealed)?;
     let root = root()?;
@@ -253,6 +327,9 @@ pub fn run(portal: &Portal, _store: storage::Store) -> Result<()> {
         "data/sentinel",
     ] {
         fs::write(root.join(name), TOKEN).map_err(|_| "test setup")?;
+    }
+    if env::var("PROOF_CASE").as_deref() == Ok("search") {
+        return search(portal);
     }
     if env::var("PROOF_CASE").as_deref() == Ok("abrupt") {
         let mut child = Child::start(portal, Role::Cpu)?;
@@ -277,7 +354,7 @@ pub fn run(portal: &Portal, _store: storage::Store) -> Result<()> {
         let mut stuck = Child::start(portal, Role::Cpu)?;
         stuck.stall()?;
         drop(stuck.input);
-        if portal.reap_inference(stuck.pid, &stuck.output)? == 0 {
+        if portal.reap_worker(stuck.pid, &stuck.output)? == 0 {
             return Err("stalled worker escaped termination");
         }
         drop(stuck.output);

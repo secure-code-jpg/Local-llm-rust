@@ -1,6 +1,6 @@
 # Progress
 
-**4 of 13 steps verified.** Step 11 adds optional one-shot SearXNG search for Lucy. Step 10 remains pending. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
+**4 of 14 steps verified.** Step 11 is on main. Step 12 is under review. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
@@ -14,9 +14,17 @@
 | 08 | Vulkan | Implemented | [Flatpak CI](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50657253396) passed. Hardware validation is Step 10. |
 | 09 | Memory recovery | In progress | Installed watchdog proof and [Step 10 residency and idle checks](docs/TESTING.md#intel-hardware-checks) |
 | 10 | Intel hardware validation | Pending | [G1–G3](docs/TESTING.md#intel-hardware-checks) and P1–P3 on the owner’s Wayland desktop |
-| 11 | SearXNG | Implemented | Loopback capture and hostile-response tests passed. Installed W1–W4 checks remain open. |
-| 12 | Security and performance | Pending | Review and sanitized measurements |
-| 13 | Packaging | Pending | Reproducible install and release checklist |
+| 11 | SearXNG | Implemented | [PR #9](https://github.com/secure-code-jpg/Local-llm-rust/pull/9) merged. Complete W1–W4 with installed Lucy. |
+| 12 | Security and performance | In progress | [Full review](docs/TESTING.md#full-system-review), installed CPU coverage and P1–P3 |
+| 13 | Packaging | Pending | Reproducible candidate and B1–B3 |
+| 14 | Full Step 12 review with GPU | Pending | Repeat the [full review](docs/TESTING.md#full-system-review) on physical Intel graphics, compare CPU, then verify R1 |
+
+## Step 12 · 2026-12-21
+
+- **Fixed.** A cancelled download could still dispatch after a blocking portal call. The supervisor now consumes the matching inventory approval immediately before writing the request. Cancellation, offline lock or UI loss can revoke it during startup. After transfer it requires both launcher exit and pipe closure, even when disk work ends early. Native worker diagnostics stay out of terminal logs. Descriptor enumeration and Flatpak metadata reads have fixed limits.
+- **Checked locally.** Formatting, strict Clippy, 43 workspace tests including the controlled loopback capture and six proof tests passed. The new pipe regression covers cancellation, revocation, stale cancellation and repeated dispatch. RustSec at `6fe4086` reported no known vulnerabilities in 383 locked dependencies. No changes to grants, dependencies or native pins.
+- **Installed checks.** Added a portal test of the actual transfer code against a local search fixture, plus launch, memory and 60-second idle measurements. Await the installed results.
+- **Next.** Complete the [review matrix](docs/TESTING.md#full-system-review) with authorized fixtures, including interrupted downloads, installed Lucy, long sessions, physical Wayland behavior and CPU P1–P3. Hardware validation remains open in Steps 10 and 14. No live model or provider was used for this review.
 
 ## Step 11 · 2026-12-21
 

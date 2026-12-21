@@ -78,6 +78,51 @@ fn local(models: &Models, id: Model) -> io::Result<Local> {
     }
 }
 
+// The pipe reader can revoke a transfer even while the portal owner
+// blocks in Spawn. Inventory revisions start at zero and never wrap.
+struct Approvals {
+    search: AtomicU64,
+    download: AtomicU64,
+}
+
+const REVOKED: u64 = u64::MAX;
+
+impl Approvals {
+    fn new() -> Self {
+        Self {
+            search: AtomicU64::new(0),
+            download: AtomicU64::new(REVOKED),
+        }
+    }
+
+    fn revoke(&self) {
+        self.search.store(0, Ordering::Release);
+        self.download.store(REVOKED, Ordering::Release);
+    }
+
+    fn take_download(&self, revision: u64) -> bool {
+        revision != REVOKED
+            && self
+                .download
+                .compare_exchange(revision, REVOKED, Ordering::AcqRel, Ordering::Relaxed)
+                .is_ok()
+    }
+
+    fn dispatch(
+        &self,
+        revision: u64,
+        input: PipeWriter,
+        job: Download,
+    ) -> std::result::Result<(), Problem> {
+        if !self.take_download(revision) {
+            return Err(Problem::Cancelled);
+        }
+        // One atomic request into an empty pipe. On failure the owner
+        // still has the PID and must supervise termination.
+        send(input, &Operation::Download(job)).map_err(|_| Problem::Network)
+    }
+}
+
 struct Session<'a> {
     portal: &'a Portal,
     core: State,
@@ -88,7 +133,7 @@ struct Session<'a> {
     closed: bool,
     output: SyncSender<Notice>,
     cancel_load: Arc<AtomicBool>,
-    approved_search: Arc<AtomicU64>,
+    approvals: Arc<Approvals>,
     sender: SyncSender<Signal>,
     events: Receiver<Signal>,
 }
@@ -193,7 +238,12 @@ impl Session<'_> {
         Ok(())
     }
 
-    fn start(&mut self, id: Id, data: PipeWriter, metadata: PipeWriter) -> Result<u32> {
+    fn start(
+        &mut self,
+        id: Id,
+        data: PipeWriter,
+        metadata: PipeWriter,
+    ) -> Result<(u32, Option<Problem>)> {
         let out = self.core.apply(Duration::ZERO, Action::Approve(id));
         let Some(NetworkCommand::Start(job)) = out.network else {
             return Err("approval revoked");
@@ -205,10 +255,10 @@ impl Session<'_> {
         let pid = self
             .portal
             .spawn(Role::Transfer, read, data, metadata, None)?;
-        // The pipe is empty, and the entire request fits in PIPE_BUF.
-        send(input, &Operation::Download(Download { model, offset }))
-            .map_err(|_| "transfer startup failed")?;
-        Ok(pid)
+        let result =
+            self.approvals
+                .dispatch(self.status.revision, input, Download { model, offset });
+        Ok((pid, result.err()))
     }
 
     fn attempt(&mut self, mut store: Store, id: Id, job: Download) -> Result<Store> {
@@ -220,6 +270,7 @@ impl Session<'_> {
         self.status.problem = None;
         self.update()?;
         let (data, write) = io::pipe().map_err(|_| "model pipe")?;
+        let exit_pipe = data.try_clone().map_err(|_| "transfer exit pipe")?;
         let (metadata, control) = io::pipe().map_err(|_| "metadata pipe")?;
         let mut pipes = Some((write, control));
         let stop = Arc::new(AtomicBool::new(false));
@@ -293,7 +344,9 @@ impl Session<'_> {
             match self.events.try_recv() {
                 Ok(Signal::Prepared) => {
                     if let Some((data, metadata)) = pipes.take() {
-                        pid = Some(self.start(id, data, metadata)?);
+                        let (child, error) = self.start(id, data, metadata)?;
+                        pid = Some(child);
+                        failure = error;
                         limit = Instant::now() + IDLE;
                     }
                 }
@@ -352,6 +405,14 @@ impl Session<'_> {
             }
         }
 
+        // On cancellation or malformed headers the disk reader can stop
+        // before EOF. A launcher exit alone cannot release the helper slot.
+        if exit.is_some() {
+            crate::portal::confirm_closed(
+                &exit_pipe,
+                limit.saturating_duration_since(Instant::now()).min(EXIT),
+            )?;
+        }
         let mut store = disk.join().map_err(|_| "storage stopped")?;
         let models = store.parts().0;
         if exit.is_some() {
@@ -397,37 +458,51 @@ pub fn run(portal: &Portal, store: Store) -> Result<()> {
     let output = cpu::writer(output, 64);
     let cancel_load = Arc::new(AtomicBool::new(false));
     let cancel = cancel_load.clone();
-    // A cancel or a newer review must also invalidate a request while
-    // the portal owner is blocked inside Spawn.
-    let approved_search = Arc::new(AtomicU64::new(0));
-    let approval = approved_search.clone();
+    let approvals = Arc::new(Approvals::new());
+    let approval = approvals.clone();
     let ui = portal.spawn(Role::Ui, input, writer, io::stderr(), None)?;
     let (sender, events) = mpsc::sync_channel(8);
     let tx = sender.clone();
     std::thread::spawn(move || {
         let mut scratch = vec![0; wire::PROMPT];
         let mut last_search = 0;
+        let mut last_download = None;
         loop {
             match wire::read::<Client>(&mut reader, &mut scratch) {
                 Ok(Client::Search(g, serial, spec)) => {
                     if serial <= last_search {
-                        approval.store(0, Ordering::Release);
+                        approval.revoke();
                         notify(&tx, Signal::Invalid);
                         return;
                     }
                     last_search = serial;
-                    approval.store(serial, Ordering::Release);
+                    approval.search.store(serial, Ordering::Release);
                     notify(&tx, Signal::Search(g, serial, spec));
                 }
                 Ok(Client::CancelSearch(serial)) => {
                     if serial == last_search {
-                        approval.store(0, Ordering::Release);
+                        approval.search.store(0, Ordering::Release);
                         notify(&tx, Signal::CancelSearch(serial));
                     }
                 }
                 Ok(Client::Models(request)) => {
-                    if matches!(request, Request::Lock(true)) {
-                        approval.store(0, Ordering::Release);
+                    match request {
+                        Request::Download { revision, .. } => {
+                            if revision == REVOKED
+                                || last_download.is_some_and(|last| revision <= last)
+                            {
+                                approval.revoke();
+                                notify(&tx, Signal::Invalid);
+                                return;
+                            }
+                            last_download = Some(revision);
+                            approval.download.store(revision, Ordering::Release);
+                        }
+                        Request::Cancel { revision } => {
+                            approval.take_download(revision);
+                        }
+                        Request::Lock(true) => approval.revoke(),
+                        _ => (),
                     }
                     notify(&tx, Signal::Ui(request));
                 }
@@ -443,7 +518,7 @@ pub fn run(portal: &Portal, store: Store) -> Result<()> {
                     notify(&tx, Signal::Cpu(request));
                 }
                 Err(e) => {
-                    approval.store(0, Ordering::Release);
+                    approval.revoke();
                     cancel.store(true, Ordering::Release);
                     notify(
                         &tx,
@@ -461,7 +536,7 @@ pub fn run(portal: &Portal, store: Store) -> Result<()> {
     let mut session = Session {
         portal,
         cancel_load,
-        approved_search,
+        approvals,
         sender,
         events,
         output,
@@ -481,4 +556,42 @@ pub fn run(portal: &Portal, store: Store) -> Result<()> {
         return Err("isolated window failed");
     }
     Ok(())
+}
+
+#[test]
+fn revoked_or_consumed_download_never_reaches_a_new_pipe() -> io::Result<()> {
+    use std::io::Read;
+    let approvals = Approvals::new();
+    let dispatch = |revision, allowed| -> io::Result<()> {
+        let (mut reader, writer) = io::pipe()?;
+        let job = Download {
+            model: Model::Fast,
+            offset: 0,
+        };
+        let result = approvals.dispatch(revision, writer, job);
+        if allowed {
+            assert!(result.is_ok());
+            assert!(matches!(
+                wire::read::<Operation>(&mut reader, &mut [0; FRAME])?,
+                Operation::Download(Download {
+                    model: Model::Fast,
+                    offset: 0
+                })
+            ));
+        } else {
+            assert!(matches!(result, Err(Problem::Cancelled)));
+        }
+        assert_eq!(reader.read(&mut [0])?, 0);
+        Ok(())
+    };
+    approvals.download.store(0, Ordering::Release);
+    assert!(approvals.take_download(0));
+    dispatch(0, false)?;
+    approvals.download.store(1, Ordering::Release);
+    approvals.revoke();
+    dispatch(1, false)?;
+    approvals.download.store(2, Ordering::Release);
+    assert!(!approvals.take_download(1));
+    dispatch(2, true)?;
+    dispatch(2, false)
 }

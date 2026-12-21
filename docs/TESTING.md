@@ -35,9 +35,9 @@ cargo --config packaging/config.toml build --frozen -p supervisor --features pro
 packaging/proof.sh target/debug/supervisor
 ```
 
-The test build uses a separate `io.github.secure_code_jpg.LocalLlm.Proof` installation with the same three grants. It uses synthetic files, one local TCP listener on 127.0.0.1 port 38567 and a temporary user override scoped to the proof ID. The driver refuses an existing override. Discard the test account afterward.
+The test build uses a separate `io.github.secure_code_jpg.LocalLlm.Proof` installation with the same three grants. It uses synthetic files, loopback listeners on ports 38567 and 8888 and a temporary user override scoped to the proof ID. The driver refuses an existing override. Discard the test account afterward.
 
-The installed checks exercise the real Flatpak portal, not a mock. They test the UI and worker profiles with dummy binaries. For L5 the proof stalls a CPU child that ignores input closure. It runs the production shutdown watchdog and requires a nonzero exit and a closed response pipe before starting a replacement. The proof also cancels a waiting transfer via SpawnSignal and checks its exit and closed byte pipe. B1 separately checks release UI startup and refusal of direct helper launch. A headless run can verify the DRI grant and deny display access to a GPU worker. Validate device access, driver behavior and actual offload on hardware before enabling Vulkan. No external DNS query, prompt, model or search provider is involved.
+The installed checks exercise the real Flatpak portal, not a mock. They test the UI and worker profiles with dummy binaries. For L5 the proof stalls a CPU child that ignores input closure. It runs the production shutdown watchdog and requires a nonzero exit and a closed response pipe before starting a replacement. The proof also cancels a waiting transfer via SpawnSignal and checks its exit and closed byte pipe. A second case launches the real transfer code with a synthetic Lucy state. A controlled local server checks the approved form and headers, sends markup, then stalls a separate approved request. Require a sanitized result, no extra request, and both socket and pipe closure on cancellation. B1 separately checks release UI startup and refusal of direct helper launch. A headless run can verify the DRI grant and deny display access to a GPU worker. Validate device access, driver behavior and actual offload on hardware before enabling Vulkan. No external DNS query, prompt, model or search provider is involved.
 
 ## Build and containment
 
@@ -99,6 +99,21 @@ With port 8888 free in a disposable environment, run `cargo test --locked -p tra
 **P3 — inference cost.** Compare a release worker in its real sandbox with a controlled reference using the same engine, backend, context, thread count, prompt, seed and token count. Keep the same model resident for warm runs. Use at least five repetitions after warm-up. Record median prompt speed, decode rate, time to first token, peak memory and cancellation latency. Measure launch and first cold load separately. Investigate a reproducible warm throughput regression over 5%. These are engineering targets, not measured results.
 
 **R1 — release review.** Verify all rows, repeat the full no-network path after a clean restart and check all four artifact digests independently. Review file access, traffic, failure handling, license notices and artifact contents. Record an evidence reference for each group in [progress](../PROGRESS.md). Publish only sanitized summaries. Do not describe untested isolation or performance as complete.
+
+## Full system review
+
+Run each row first on CPU in Step 12 and again on the installed Step 13 candidate with Intel Vulkan in Step 14. For the second pass repeat the CPU baseline on that same machine. Confirm nonzero GPU layers and correlated Intel device activity before counting any GPU result. Record fallback as a separate outcome. A synthetic worker or software renderer cannot establish GPU behavior.
+
+| Checks | Repeat in both passes |
+| --- | --- |
+| B1, S1–S4 | Inspect the release build and run the installed proof from the same commit. Test missing portal, denied permissions, malformed and stale frames, stalled pipes, child and parent loss. Observe all roles with networking revoked, then with only controlled transfers. |
+| L1–L5, U1 | Use a long synthetic chat, repeated switches across all presets, hidden replies, Stop, idle expiry, suspension, worker loss and restart. Check for late output, lost chat and overlapping processes. |
+| M1–M3, N1–N4 | Repeat storage and integrity checks, network loss and interruption during startup, transfer and hashing. Confirm cancellation, safe recovery, no late activation and a clean offline restart. |
+| I1–I3, W1–W4 | Use authorized verified models. Exercise the installed UI and a controlled endpoint. Test hostile results, cancellation during DNS and stalled reads, offline lock and no follow-up traffic. |
+| P1–P3, G1–G3 | Follow the [performance protocol](#performance-and-release). Record cold launch and load, five warm runs, Stop latency, ten residency cycles and 60-second idle windows. Use simulated limits in Step 12. Repeat the [hardware checks](#intel-hardware-checks) in Step 14, including device loss and bounded fallback. |
+| Security and artifacts | Recheck dependency advisories, native and Rust linkage, permissions and generated files. Use synthetic markers to inspect logs, errors and persisted data. Keep raw diagnostics local and record blockers in [progress](../PROGRESS.md). |
+
+CI observes the first committed Wayland buffer at 100 ms intervals. It samples RSS after one second and measures 60 seconds of offline model-free idle CPU for the supervisor and UI, with proportional and private memory where available. This covers only the foreground baseline. The physical checks still need the loaded model, background periods and matched reference. Complete R1 after Step 14.
 
 ## CPU reference
 

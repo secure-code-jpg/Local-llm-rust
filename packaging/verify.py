@@ -65,21 +65,65 @@ def presented(trace):
     ))
 
 
-def report_ci_baseline():
-    # The disposable runner has only one app instance. RSS includes shared pages.
+def idle_sample():
+    # The disposable runner has a single installed app instance. Do not
+    # emit PIDs, mappings, command lines or trace contents.
+    rows = subprocess.check_output(
+        ["ps", "-C", "local-llm,local-llm-ui", "-o", "pid=,comm=,rss="],
+        text=True, timeout=3,
+    ).splitlines()
+    sample = {}
+    for row in rows:
+        pid, role, rss = row.split()
+        proc = Path("/proc") / pid
+        fields = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+        # Fields 14, 15 and 22 in proc_pid_stat, starting at field 3.
+        ticks = int(fields[11]) + int(fields[12])
+        memory = f"RSS {rss} KiB"
+        try:
+            values = {}
+            for line in (proc / "smaps_rollup").read_text().splitlines():
+                key, _, value = line.partition(":")
+                if key in {"Pss", "Private_Clean", "Private_Dirty"}:
+                    values[key] = int(value.split()[0])
+            private = values["Private_Clean"] + values["Private_Dirty"]
+            memory += f", PSS {values['Pss']} KiB, private {private} KiB"
+        except PermissionError:
+            memory += ", mapping counters unavailable"
+        sample[role] = ((pid, fields[19]), ticks, memory)
+    if len(rows) != 2 or set(sample) != {"local-llm", "local-llm-ui"}:
+        raise RuntimeError("Missing or duplicate installed process")
+    return sample
+
+
+def report_ci_baseline(proc, launch, offline):
     if os.environ.get("GITHUB_ACTIONS") != "true":
         return
-    sample = subprocess.run(
-        ["ps", "-C", "local-llm-ui", "-o", "rss="],
-        capture_output=True, text=True, timeout=3,
-    ).stdout.strip()
-    if sample.isdecimal():
-        print(f"Headless UI RSS after first frame + 1s: {sample} KiB")
+    before = idle_sample()
+    mode = "offline" if offline else "shared"
+    print(f"Headless {mode} observed first buffer in {launch:.2f}s, UI at +1s {before['local-llm-ui'][2]}")
+    if not offline:
+        return
+    start = time.monotonic()
+    try:
+        proc.wait(timeout=60)
+    except subprocess.TimeoutExpired:
+        pass
+    else:
+        raise RuntimeError("App exited during idle measurement")
+    after = idle_sample()
+    elapsed = time.monotonic() - start
+    for role, (identity, ticks, memory) in after.items():
+        if identity != before[role][0]:
+            raise RuntimeError("App process replaced while idle")
+        cpu = 100 * (ticks - before[role][1]) / (elapsed * os.sysconf("SC_CLK_TCK"))
+        print(f"Headless offline idle 60s {role} {cpu:.2f}% of one CPU, {memory}")
 
 
-def check_window(run):
+def check_window(run, *, offline):
     # Only retain a temporary client trace. Never print a raw trace in CI.
     with tempfile.TemporaryFile() as trace:
+        start = time.monotonic()
         proc = subprocess.Popen(
             [*run, "--env=WAYLAND_DEBUG=client", APP],
             start_new_session=True, stderr=trace, stdout=subprocess.DEVNULL,
@@ -98,9 +142,10 @@ def check_window(run):
                     raise RuntimeError(f"Wayland preview exited with status {proc.returncode}")
                 data = os.pread(trace.fileno(), 2**20, 0).decode(errors="replace")
                 if presented(data):
+                    launch = time.monotonic() - start
                     time.sleep(1)
                     if proc.poll() is None:
-                        report_ci_baseline()
+                        report_ci_baseline(proc, launch, offline)
                         return
                 time.sleep(0.1)
             raise RuntimeError("No Wayland app ID and committed window buffer within 30 seconds")
@@ -145,8 +190,8 @@ def main():
             raise RuntimeError(f"{worker} must refuse direct launch")
     check_no_display()
     check_direct_launch()
-    check_window(RUN)
-    check_window(["flatpak", "run", "--user"])
+    check_window(RUN, offline=True)
+    check_window(["flatpak", "run", "--user"], offline=False)
     print("B1: metadata, Wayland refusal and offline surface commit passed")
 
 
