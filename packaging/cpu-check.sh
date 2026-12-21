@@ -31,29 +31,50 @@ chmod 400 "$tmp/model"
 mv -T "$tmp/model" "$file"
 trap 'rm -f -- "$file"; rm -rf -- "$tmp"' EXIT
 echo 'Fast fixture verified. Launching with networking revoked.'
-# The runner can supply socket-backed streams. Keep the same clean descriptor
-# boundary as the installed window test and report only fixed test milestones.
+# Bound the host observations and only print fixed markers or numeric samples.
 python3 - <<'PYTHON'
+import os
+import re
 import subprocess
+import sys
 import tempfile
+import time
 
-with tempfile.TemporaryFile() as log:
-    result = subprocess.run(
-        ["flatpak", "run", "--user", "--unshare=network", "io.github.secure_code_jpg.LocalLlm"],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log,
-        close_fds=True, timeout=300,
-    )
-    log.seek(0)
-    data = log.read(65536).splitlines()
-    for milestone in (
-        b"CPU test received Fast inventory",
-        b"Verified Fast loaded in the offline worker",
-        b"CPU test observed Stop",
-        b"Stop, a second reply and confirmed exit passed",
-        b"Offline transfer refused after CPU unload",
-    ):
-        if milestone not in data:
-            raise SystemExit(f"CPU test exit {result.returncode}, missing {milestone.decode()}")
-        print(milestone.decode())
-    result.check_returncode()
+sys.path.insert(0, "packaging")
+from verify import APP, RUN, idle_sample, report_idle
+
+
+def wait_for(marker, timeout):
+    deadline = time.monotonic() + timeout
+    while marker not in os.pread(log.fileno(), 65536, 0).splitlines():
+        if proc.poll() is not None or time.monotonic() >= deadline:
+            raise RuntimeError(f"CPU check missing {marker.decode()}")
+        time.sleep(0.25)
+    print(marker.decode())
+
+
+with tempfile.TemporaryFile() as log, subprocess.Popen(
+    [*RUN, APP], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log,
+) as proc:
+    try:
+        wait_for(b"CPU test received Fast inventory", 30)
+        wait_for(b"Verified Fast loaded in the offline worker", 180)
+        wait_for(b"CPU test observed Stop", 300)
+        wait_for(b"Fast background idle", 5)
+        metrics = re.search(
+            rb"^Fast CPU ms load=\d{1,6} first=\d{1,6} stop=\d{1,6} reply=\d{1,6}$",
+            os.pread(log.fileno(), 65536, 0), re.M,
+        )
+        if not metrics:
+            raise RuntimeError("Missing Fast timings")
+        print(metrics[0].decode())
+        report_idle(proc, "Fast loaded", idle_sample(worker=True))
+        wait_for(b"Fast ten exits confirmed", 75)
+        report_idle(proc, "Fast unloaded", idle_sample())
+        if proc.wait(timeout=15):
+            raise RuntimeError("Offline test failed")
+        wait_for(b"Offline transfer refused after CPU unload", 1)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
 PYTHON

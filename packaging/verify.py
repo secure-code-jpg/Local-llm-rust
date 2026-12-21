@@ -65,11 +65,11 @@ def presented(trace):
     ))
 
 
-def idle_sample():
+def idle_sample(worker=False):
     # The disposable runner has a single installed app instance. Do not
     # emit PIDs, mappings, command lines or trace contents.
     rows = subprocess.check_output(
-        ["ps", "-C", "local-llm,local-llm-ui", "-o", "pid=,comm=,rss="],
+        ["ps", "-C", "local-llm,local-llm-ui,local-llm-cpu", "-o", "pid=,comm=,rss="],
         text=True, timeout=3,
     ).splitlines()
     sample = {}
@@ -80,6 +80,10 @@ def idle_sample():
         # Fields 14, 15 and 22 in proc_pid_stat, starting at field 3.
         ticks = int(fields[11]) + int(fields[12])
         memory = f"RSS {rss} KiB"
+        if role == "local-llm-cpu":
+            peak = re.search(r"^VmHWM:\s+(\d+) kB", (proc / "status").read_text(), re.M)
+            if peak:
+                memory += f", peak RSS {peak[1]} KiB"
         try:
             values = {}
             for line in (proc / "smaps_rollup").read_text().splitlines():
@@ -91,7 +95,10 @@ def idle_sample():
         except PermissionError:
             memory += ", mapping counters unavailable"
         sample[role] = ((pid, fields[19]), ticks, memory)
-    if len(rows) != 2 or set(sample) != {"local-llm", "local-llm-ui"}:
+    expected = {"local-llm", "local-llm-ui"}
+    if worker:
+        expected.add("local-llm-cpu")
+    if len(rows) != len(expected) or set(sample) != expected:
         raise RuntimeError("Missing or duplicate installed process")
     return sample
 
@@ -102,8 +109,11 @@ def report_ci_baseline(proc, launch, offline):
     before = idle_sample()
     mode = "offline" if offline else "shared"
     print(f"Headless {mode} observed first buffer in {launch:.2f}s, UI at +1s {before['local-llm-ui'][2]}")
-    if not offline:
-        return
+    if offline:
+        report_idle(proc, "Headless offline", before)
+
+
+def report_idle(proc, label, before):
     start = time.monotonic()
     try:
         proc.wait(timeout=60)
@@ -111,13 +121,13 @@ def report_ci_baseline(proc, launch, offline):
         pass
     else:
         raise RuntimeError("App exited during idle measurement")
-    after = idle_sample()
+    after = idle_sample(worker="local-llm-cpu" in before)
     elapsed = time.monotonic() - start
     for role, (identity, ticks, memory) in after.items():
         if identity != before[role][0]:
             raise RuntimeError("App process replaced while idle")
         cpu = 100 * (ticks - before[role][1]) / (elapsed * os.sysconf("SC_CLK_TCK"))
-        print(f"Headless offline idle 60s {role} {cpu:.2f}% of one CPU, {memory}")
+        print(f"{label} idle 60s {role} {cpu:.2f}% of one CPU, {memory}")
 
 
 def check_window(run, *, offline):

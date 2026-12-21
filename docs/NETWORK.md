@@ -9,9 +9,9 @@ The default is no traffic. No analytics, crash uploads, connectivity probes, aut
 | Download or Resume on one model | Catalog ID and approved offset on job-specific pipes | One HTTPS artifact transfer and validated delivery redirects | Last byte, failure, timeout or cancellation |
 | Confirm Web search in a Lucy turn | Exact displayed query, selected endpoint and request ID | One POST to its exact `/search` endpoint | Bounded response, failure, timeout or cancellation |
 
-DNS and TLS are allowed solely as needed for that active job. No network job is created on model text alone. A grant is a one-use entry in supervisor memory bound to kind, ID, payload, destination and the current policy generation. Consume it before spawning. Revoke it when editing, switching relevant turns, cancelling, locking offline or closing. Do not queue a future network operation. Never persist grants. Only one helper may exist at a time.
+DNS and TLS are allowed solely as needed for that active job. No network job is created on model text alone. A grant is a one-use entry in supervisor memory bound to kind, ID, payload, destination and the current policy generation. Consume the core approval before spawning. Recheck revocation after the portal returns and before sending the job. Revoke it when editing, switching relevant turns, cancelling, locking offline or closing. Do not queue a future network operation. Never persist grants. Only one helper may exist at a time.
 
-Use the [isolated transfer profile](../SECURITY.md). No portal or app data access inside the helper. Stop the child on completion, error or lost parent. Cancel closes the pipes and terminates the child, even during DNS or a blocking read. Do not report a completed cancellation until its exit is confirmed. Drop late results. Fail closed on loss of supervision.
+Use the [isolated transfer profile](../SECURITY.md). No portal or app data access inside the helper. Stop the child on completion, error or lost parent. Cancel closes the pipes and terminates the child, even during DNS or a blocking read. Do not report a completed cancellation until both the portal exit and output pipe closure are confirmed. Drop late results. Fail closed on loss of supervision.
 
 ## SearXNG setup
 
