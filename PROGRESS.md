@@ -1,6 +1,6 @@
 # Progress
 
-**4 of 14 steps verified.** Step 11 is on main. Step 12 is under review. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
+**4 of 14 steps verified.** Step 11 is on main. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
@@ -12,27 +12,38 @@
 | 06 | Downloads | In progress | Fast digest confirmed independently. Verify installed transfer, cancellation and offline restart. |
 | 07 | CPU | Verified | [Installed Fast, Stop and unload](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50301054248) and [UI retry test](crates/ui/src/live.rs) |
 | 08 | Vulkan | Implemented | [Flatpak CI](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50657253396) passed. Hardware validation is Step 10. |
-| 09 | Memory recovery | In progress | Installed watchdog proof and [Step 10 residency and idle checks](docs/TESTING.md#intel-hardware-checks) |
+| 09 | Memory recovery | In progress | [Ten Fast cycles and idle eviction](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949) passed. Repeat across presets on the [Wayland desktop](docs/TESTING.md#intel-hardware-checks). |
 | 10 | Intel hardware validation | Pending | [G1–G3](docs/TESTING.md#intel-hardware-checks) and P1–P3 on the owner’s Wayland desktop |
 | 11 | SearXNG | Implemented | [PR #9](https://github.com/secure-code-jpg/Local-llm-rust/pull/9) merged. Complete W1–W4 with installed Lucy. |
-| 12 | Security and performance | In progress | [Full review](docs/TESTING.md#full-system-review), installed CPU coverage and P1–P3 |
+| 12 | Security and performance | In progress | [PR #10](https://github.com/secure-code-jpg/Local-llm-rust/pull/10) covers Fast and headless checks. Finish installed transfers, other models, desktop and matched CPU measurements. |
 | 13 | Packaging | Pending | Reproducible candidate and B1–B3 |
 | 14 | Full Step 12 review with GPU | Pending | Repeat the [full review](docs/TESTING.md#full-system-review) on physical Intel graphics, compare CPU, then verify R1 |
 
 ## Step 12 · 2026-12-21
 
 - **Fixed.** A cancelled download could still dispatch after a blocking portal call. The supervisor now consumes the matching inventory approval immediately before writing the request. Cancellation, offline lock or UI loss can revoke it during startup. After transfer it requires both launcher exit and pipe closure, even when disk work ends early. Native worker diagnostics stay out of terminal logs. Descriptor enumeration and Flatpak metadata reads have fixed limits.
-- **Checked locally.** Formatting, strict Clippy, 44 workspace tests including the controlled loopback capture and six proof tests passed. The new pipe regression covers cancellation, revocation, stale cancellation and repeated dispatch. RustSec at `6fe4086` reported no known vulnerabilities in 383 locked dependencies. No changes to grants, dependencies or native pins.
+- **Checked locally.** Formatting, strict Clippy, 44 workspace tests including the controlled loopback capture and six proof tests passed. The core, supervisor, transfer and storage suites also passed in release mode (30 tests). The new pipe regression covers cancellation, revocation, stale cancellation and repeated dispatch. RustSec at `6fe4086` reported no known vulnerabilities in 383 locked dependencies. No changes to grants, dependencies or native pins.
 - **Network loss.** A loopback server cut off a JSON response, then held a separate body open. The HTTP library wraps its deadline error inside a reader error. The helper now distinguishes the lost connection from a timeout at 15 seconds. The repeated local check observed the correct outcomes and no retries.
 - **Synthetic review.** A local release harness truncated a 104-byte search frame at every boundary and changed each single bit. All truncated frames failed. No mutation crossed into inference, transfer requests or search reports. Five measured batches each exercised 200 loads across all four presets, 32 turns per load and 64 text fragments per turn. Every fourth turn stopped and every tenth worker exited unexpectedly. Stale output stayed suppressed. Private memory stabilized near 1 MiB in this state and framing harness.
-- **Installed checks.** Added a portal test of the real transfer code against a controlled search fixture, plus launch and 60-second idle measurements. The opt-in [Fast run](docs/TESTING.md#cpu-reference) now checks repeated loads, warm replies, Stop latency and background eviction. Installed results pending.
-- **Next.** Complete the [review matrix](docs/TESTING.md#full-system-review) with authorized fixtures, including interrupted downloads, installed Lucy, long sessions, physical Wayland behavior and CPU P1–P3. Hardware validation remains open in Steps 10 and 14. The only authorized live fixture is the pinned Fast model on a disposable runner. Search tests use loopback.
+- **Installed checks.** [Standard Flatpak](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749819184) and [opt-in Fast](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949) passed on `6dad8dc`. Both verified the five release binaries, Vulkan linkage, three grants, Wayland startup and direct-launch refusals. The disposable proof covered normal and revoked permissions, missing bus, duplicate launch, forced exit and parent loss. The real transfer code returned sanitized results to a synthetic Lucy session and closed its socket and pipe on cancellation during a stalled read. All search traffic was loopback.
+- **Artifacts.** Both bundles were about 10.1 MB, close to [main](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50746974332). An [earlier run](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50748346455) produced 12.0 MB with the same SDK. A local release comparison against main found unchanged direct shared libraries and a combined 56-byte increase for the supervisor and transfer helper. Investigate bundle variance in B3.
+
+| Installed measurement | Result on the disposable runner |
+| --- | --- |
+| Standard preview, no model | First offline Wayland buffer observed at 0.50 s. UI and supervisor combined PSS was 116.6 MiB after 60 s. |
+| Verified Fast, network revoked | First load including verification took 1.102 s. Nine explicit unloads and one automatic eviction after 120 s. All ten exits confirmed. |
+| Five warm pairs after warm-up | Median first visible text 4.952 s and completion 5.224 s on the short prompt. Median Stop acknowledgement under 1 ms on the long prompt. |
+| Residency and idle | CPU worker peak RSS 662.2 MiB. No worker in the post-eviction samples. Each observed process averaged 0.00% of one core at two-decimal precision in the 60-second baseline, loaded background and unloaded windows. Offline download still refused. |
+
+The Fast run used a test client with the packaged supervisor and CPU worker. It measured visible text and Stop, without collecting prompt or token counts. The first-buffer observation used the actual UI on headless Weston. These measurements do not establish matched throughput, all-preset recovery or GPU behavior.
+
+**Next.** Complete the [review matrix](docs/TESTING.md#full-system-review) with authorized fixtures. Check installed download interruption and offline restart, W1–W4 with Lucy including DNS cancellation, long desktop sessions across presets and CPU P1–P3 against a matched reference. Step 10 remains deferred. Step 14 repeats the entire matrix on physical Intel graphics.
 
 ## Step 11 · 2026-12-21
 
 - **Implemented.** Lucy uses a locally editable query, an explicit endpoint and one approval per POST. The existing network helper returns at most five checked excerpts. The offline answer excludes earlier turns. No new Flatpak grants, package versions or model downloads.
 - **Checked.** Formatting, strict Clippy and 29 tests passed across core, supervisor, transfer and UI. A separate [loopback capture](docs/TESTING.md#controlled-search-capture) confirmed the exact form and a single connection for each of two fixtures, including a hostile response and a redirect. The UI test dropped late results, ignored a fabricated citation and sent no follow-up. The frozen dependency graph remains Wayland-only.
-- **Remaining.** No installed Flatpak search run, external server or Lucy weights were used. Exercise W1–W4 with a controlled SearXNG instance during Step 12, including cancellation during DNS and stalled reads. Step 10 hardware measurements are deferred.
+- **Follow-up.** Step 12 exercised the transfer helper in a disposable Flatpak with a synthetic Lucy state. The installed Lucy model and UI still need the complete W1–W4 pass.
 
 ## Step 09 · 2026-12-20
 

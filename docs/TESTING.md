@@ -113,7 +113,7 @@ Run each row first on CPU in Step 12 and again on the installed Step 13 candidat
 | P1–P3, G1–G3 | Follow the [performance protocol](#performance-and-release). Record cold launch and load, five warm runs, Stop latency, ten residency cycles and 60-second idle windows. Use simulated limits in Step 12. Repeat the [hardware checks](#intel-hardware-checks) in Step 14, including device loss and bounded fallback. |
 | Security and artifacts | Recheck dependency advisories, native and Rust linkage, permissions and generated files. Use synthetic markers to inspect logs, errors and persisted data. Keep raw diagnostics local and record blockers in [progress](../PROGRESS.md). |
 
-CI observes the first committed Wayland buffer at 100 ms intervals. It samples RSS after one second and measures 60 seconds of offline model-free idle CPU for the supervisor and UI, with proportional and private memory where available. This covers only the foreground baseline. The physical checks still need the loaded model, background periods and matched reference. Complete R1 after Step 14.
+CI observes the first committed Wayland buffer at 100 ms intervals. It samples RSS after one second and measures 60 seconds of offline model-free idle CPU for the supervisor and UI, with proportional and private memory where available. This covers only the foreground baseline. The physical checks still need the loaded model, background periods and matched reference. Complete R1 at the end of Step 14.
 
 ## CPU reference
 
