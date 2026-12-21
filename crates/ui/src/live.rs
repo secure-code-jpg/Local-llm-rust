@@ -1,4 +1,6 @@
 //! Only the offline UI owns visible chat. No model handles cross these pipes.
+#[path = "search.rs"]
+pub mod search;
 use crate::demo::{Install, Session};
 use eframe::egui;
 use local_llm_core::{
@@ -15,6 +17,7 @@ use std::{
 
 pub struct Cpu {
     tx: mpsc::SyncSender<Client>,
+    pub web: search::Web,
     generation: Option<Id>,
     loading: Option<usize>,
     turn: Option<Id>,
@@ -48,8 +51,12 @@ impl Cpu {
             Some("Unloading…")
         } else if self.stopping {
             Some("Stopping…")
+        } else if self.web.pending.is_some() {
+            Some("Searching…")
         } else if self.loading.is_some() {
             Some("Checking and loading…")
+        } else if self.web.answer.is_some() {
+            Some("Answering from excerpts…")
         } else if self.turn.is_some() {
             Some("Streaming")
         } else {
@@ -75,19 +82,21 @@ impl Cpu {
                 *note = "";
                 // Even worst-case JSON escaping must fit one prompt frame.
                 let mut left = local_llm_core::cpu::HISTORY;
-                for (i, pair) in turns.iter().enumerate().rev().skip(1) {
-                    if !self.complete[i] {
-                        continue;
+                if self.web.answer.is_none() {
+                    for (i, pair) in turns.iter().enumerate().rev().skip(1) {
+                        if !self.complete[i] {
+                            continue;
+                        }
+                        let size = pair.0.len() + pair.1.len();
+                        if size > left {
+                            *note = "Older turns were left out of this response.";
+                            break;
+                        }
+                        left -= size;
+                        history.push(pair.clone());
                     }
-                    let size = pair.0.len() + pair.1.len();
-                    if size > left {
-                        *note = "Older turns were left out of this response.";
-                        break;
-                    }
-                    left -= size;
-                    history.push(pair.clone());
+                    history.reverse();
                 }
-                history.reverse();
             }
             Command::Stop { .. } => self.stopping = true,
             Command::Shutdown(_) if self.closing => return,
@@ -129,6 +138,7 @@ impl Session {
             vulkan: false,
             placement: None,
             tx: tx.clone(),
+            web: search::Web::default(),
             generation: None,
             loading: None,
             turn: None,
@@ -145,11 +155,17 @@ impl Session {
         if let Some(cpu) = &mut self.cpu {
             cpu.complete.fill(false);
             cpu.demo_turns = 0;
+            cpu.web.sources.clear();
+            cpu.web.answer = None;
         }
     }
     fn notice(&mut self, msg: Notice, now: Duration) {
         let Some(cpu) = &mut self.cpu else { return };
         let event = match msg {
+            Notice::Search(serial, outcome) => {
+                self.searched(serial, outcome, now);
+                return;
+            }
             Notice::Worker(g, report) if cpu.generation == Some(g) && !cpu.closing => {
                 let worker = match report {
                     Reply::Ready(placement) => {
@@ -173,7 +189,15 @@ impl Session {
                             reason
                         };
                         cpu.stopping = false;
+                        let index = self.turns.len().saturating_sub(1);
+                        let raw = cpu.web.answer.take();
                         if let Some((_, answer)) = self.turns.last_mut() {
+                            if let Some(raw) = &raw
+                                && let Some(hits) = cpu.web.sources_for(index)
+                                && matches!(reason, Finish::Complete | Finish::Limit)
+                            {
+                                *answer = search::citations(raw, hits.len());
+                            }
                             let suffix = match reason {
                                 Finish::Complete if !answer.trim().is_empty() => "",
                                 Finish::Complete => "No visible reply.",
@@ -183,7 +207,7 @@ impl Session {
                                 Finish::InvalidText => " [Invalid text or reserved control marker]",
                             };
                             answer.push_str(suffix);
-                            cpu.complete[self.turns.len() - 1] = suffix.is_empty();
+                            cpu.complete[index] = raw.is_none() && suffix.is_empty();
                         }
                         Worker::Finished { turn }
                     }
@@ -212,6 +236,11 @@ impl Session {
             }
             Notice::Exited(g, failed) if cpu.generation == Some(g) => {
                 self.loaded = None;
+                if cpu.web.pending.is_some() {
+                    cpu.web.restore = cpu.web.pending.take();
+                    self.note = "Search interrupted. Review the query again.";
+                }
+                cpu.web.answer = None;
                 cpu.generation = None;
                 cpu.loading = None;
                 cpu.turn = None;
@@ -266,11 +295,13 @@ pub fn connect(
             if s.closed {
                 return;
             }
+            let buffered = matches!(report, Notice::Worker(_, Reply::Text(..)))
+                && s.cpu.as_ref().is_some_and(|cpu| cpu.web.answer.is_some());
             match report {
                 Notice::Inventory(status) => s.inventory = Some(status),
                 _ => s.notice(report, start.elapsed()),
             }
-            let repaint = !s.background;
+            let repaint = !s.background && !buffered;
             drop(s);
             if repaint {
                 ctx.request_repaint();

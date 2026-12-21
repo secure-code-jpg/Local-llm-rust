@@ -224,6 +224,12 @@ impl Session {
         true
     }
     pub fn stop(&mut self, now: Duration) {
+        if let Some(cpu) = &mut self.cpu
+            && cpu.web.pending.is_some()
+        {
+            cpu.cancel_search();
+            return;
+        }
         if self.busy() && !self.blocked() {
             if self.cpu.as_ref().is_none_or(|cpu| cpu.awaiting_load())
                 && let Some((_, answer)) = self.turns.last_mut()
@@ -239,7 +245,12 @@ impl Session {
         if let Some(text) = out.token
             && let Some((_, answer)) = self.turns.last_mut()
         {
-            answer.push_str(&text);
+            let target = self
+                .cpu
+                .as_mut()
+                .and_then(|cpu| cpu.web.answer.as_mut())
+                .unwrap_or(answer);
+            target.push_str(&text);
         }
         if let Some(model) = out.delete {
             self.files[model as usize] = Install::Empty;

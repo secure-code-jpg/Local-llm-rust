@@ -2,37 +2,29 @@ use super::{Duration, Effects, Fault, Id, Model, Timer};
 use serde::{Deserialize, Serialize};
 
 /// Constructed by trusted policy code, never decoded from a child. The model
-/// identifies an immutable catalog entry. The endpoint identifies an immutable
-/// validated settings snapshot, never a lookup of the latest settings.
+/// identifies an immutable catalog entry. A search owns the exact reviewed endpoint
+/// and query, never a lookup of mutable settings.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Review {
-    Download {
-        model: Model,
-        offset: u64,
-    },
-    Search {
-        endpoint_revision: u64,
-        query: String,
-    },
+    Download { model: Model, offset: u64 },
+    Search(crate::search::Spec),
 }
 
 impl Review {
     pub(super) fn valid(&self) -> bool {
         match self {
             Self::Download { .. } => true,
-            Self::Search { query, .. } => {
-                query.len() <= 512 && !query.trim().is_empty() && !query.contains(char::is_control)
-            }
+            Self::Search(spec) => spec.valid(),
         }
     }
 
     pub(super) fn is_search(&self) -> bool {
-        matches!(self, Self::Search { .. })
+        matches!(self, Self::Search(_))
     }
 
     fn purpose(&self) -> Purpose {
         match self {
-            Self::Search { .. } => Purpose::Search,
+            Self::Search(_) => Purpose::Search,
             Self::Download { model, .. } => Purpose::Download(*model),
         }
     }
@@ -130,7 +122,7 @@ impl Network {
         };
         let purpose = job.review.purpose();
         let timeout = match purpose {
-            Purpose::Search => Duration::from_secs(15),
+            Purpose::Search => crate::search::TIMEOUT,
             Purpose::Download(_) => Duration::from_secs(7200),
         };
         let at = now.checked_add(timeout).ok_or(Fault::Exhausted)?;

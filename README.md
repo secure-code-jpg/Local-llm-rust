@@ -2,7 +2,7 @@
 
 A small, local chat client for Linux, planned with Codex. The design uses Rust and egui on Wayland, with llama.cpp for inference and Vulkan for GPU acceleration. Flatpak is the only distribution target.
 
-**Step 09 · Background unload and model switching.** Choose **Download** in Models to save a pinned GGUF from Hugging Face. Select an installed model in Chat and send a message to load it in an isolated offline worker. Esc stops generation. Chat stays in memory. No weights are bundled, nothing downloads on launch and web search is disabled. Use Flatpak 1.18.6 with the v8 spawn portal. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
+**Step 11 · Optional SearXNG search.** Choose **Download** in Models to save a pinned GGUF from Hugging Face. Select an installed model in Chat and send a message to load it in an isolated offline worker. Esc stops generation. Chat stays in memory. No weights are bundled, nothing downloads on launch and web search starts disabled. Use Flatpak 1.18.6 with the v8 spawn portal. [Build the preview](docs/BUILD.md#build-the-preview) or [track implementation](PROGRESS.md).
 
 ## Download a model
 
@@ -14,10 +14,10 @@ The supervisor checks length and SHA-256 before publication. After restarting, *
 
 1. Press **Ctrl+2** for Models, then **Ctrl+D** or **Try demo** to simulate a transfer without network or disk access to model files.
 2. Press **Ctrl+1** to focus the chat draft. Enter sends, Shift+Enter inserts a newline and Esc stops a reply. Use Tab and Space to reach and activate controls.
-3. Open Settings with **Ctrl+3**. Locking offline cancels active transfers. The preview never contacts the example search endpoint.
+3. Open Settings with **Ctrl+3**. Locking offline cancels active transfers. Editing the search endpoint never contacts a server.
 4. Leave a ready model unfocused for two minutes. Check that it stays unloaded when you return and your draft is intact.
 
-Run the installed preview offline with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm`. This disables real downloads. If isolation is unavailable, startup fails.
+Run the installed preview offline with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm`. This disables real downloads and web search. If isolation is unavailable, startup fails.
 
 ## Intel integrated graphics
 
@@ -29,7 +29,7 @@ The worker reserves about 4 GiB for the system. If neither backend fits, choose 
 
 The development build recognizes only the [catalog](catalog/models.json) filenames under the Flatpak app’s private data directory in `models/` (0700). Provisioned files must be regular, owner-only, single-link files with mode 0400. The loader checks exact bytes and SHA-256. There is no file picker or arbitrary import path. See the [authorized Fast fixture test](docs/TESTING.md#cpu-reference).
 
-CPU mode uses preset context and response limits, greedy decoding and up to eight available CPU threads. A notice reports when older turns are omitted. New chat starts with an empty context. The search preset works as a local text model only.
+CPU mode uses preset context and response limits, greedy decoding and up to eight available CPU threads. A notice reports when older turns are omitted. New chat starts with an empty context. The Search preset also works offline for ordinary chat.
 
 ## Chat workflow
 
@@ -38,6 +38,14 @@ CPU mode uses preset context and response limits, greedy decoding and up to eigh
 3. Leave the window in the background for two idle minutes and the model process exits. The conversation stays available. Returning to the window alone does not reload the model.
 
 A running answer can finish in the background. Its two minutes start after completion or cancellation. The supervisor counts time spent asleep and checks the deadline on resume. Switching waits for the old worker to exit. If exit cannot be confirmed, model controls stay disabled so you can copy the chat before closing. Wayland does not reliably report minimization, so an unfocused window can also qualify. See [lifecycle and memory](docs/ARCHITECTURE.md#idle-unload).
+
+## Search once with Lucy
+
+1. Install **Search** (Lucy) in Models. In **Settings → Web search**, choose the local preset for a server you run or enter a trusted HTTPS endpoint such as `https://example.org/search`. [Enable JSON in SearXNG](docs/NETWORK.md#searxng-setup). Settings last until you quit.
+2. Select **Search** in Chat, type your question and click **Web search…**. Edit the query and check the destination. Remove private details. Even a local instance may forward the query to other engines.
+3. Choose **Search once** to send that query. Esc cancels. **Send** and Enter in the chat editor always use local inference.
+
+Lucy receives up to five numbered excerpts with your original question and no earlier chat. The app checks citation numbers before showing the answer. It cannot verify that a claim follows from a source. Source URLs are selectable text. The app never opens the pages. Each additional search needs a new approval.
 
 ## Model choices
 
@@ -56,9 +64,9 @@ One model in memory at a time. Sizes are rounded disk downloads, not memory requ
 | --- | --- |
 | `--socket=wayland` | Display the window |
 | `--device=dri` | Render the UI and accelerate inference |
-| `--share=network` | Explicit model downloads |
+| `--share=network` | Explicit downloads and individually approved searches |
 
-Flatpak grants network access for the app as a whole. The supervisor seals its socket access before launching the offline UI. A fresh transfer sandbox gets one approved model and offset. It has no access to app files. No analytics, remote inference, background updates or listening server.
+Flatpak grants network access for the app as a whole. The supervisor seals its socket access before launching the offline UI. A fresh transfer sandbox gets one approved model and offset or one reviewed search query and endpoint. It has no access to app files. No analytics, remote inference, background updates or listening server.
 
 The demo and installed file list remain available offline. [SearXNG setup and offline controls](docs/NETWORK.md) · [Security boundaries and reporting](SECURITY.md)
 

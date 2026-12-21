@@ -2,10 +2,11 @@
 //! Exactly one transfer per process. The parent owns all files and hashing.
 //! stdin = one authorization, stdout = raw bytes, stderr = typed metadata only.
 mod destination;
+mod search;
 
 use local_llm_core::{
-    downloads::{self, Download, FRAME, Headers},
-    wire,
+    downloads::{self, Download, Headers, JOB_FRAME, Operation},
+    wire::{self, Message},
 };
 use sandbox::Role;
 use std::{
@@ -107,7 +108,19 @@ fn run() -> Result<(), ()> {
     sandbox::enter(Role::Transfer)
         .and_then(|()| sandbox::context(Role::Transfer))
         .map_err(|_| ())?;
-    let job = wire::read::<Download>(io::stdin().lock(), &mut [0; FRAME]).map_err(|_| ())?;
+    let job =
+        match wire::read::<Operation>(io::stdin().lock(), &mut [0; JOB_FRAME]).map_err(|_| ())? {
+            Operation::Download(job) => job,
+            Operation::Search(id, spec) => {
+                let report = local_llm_core::search::Report(id, search::run(spec));
+                return local_llm_core::cpu::send(
+                    &mut io::stdout().lock(),
+                    &report,
+                    &mut [0; local_llm_core::search::Report::MAX + 4],
+                )
+                .map_err(|_| ());
+            }
+        };
     let agent = destination::agent();
     fetch(
         job,

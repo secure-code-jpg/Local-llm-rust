@@ -86,6 +86,10 @@ Use an independent host-side observer and controlled DNS/HTTP fixtures for negat
 | W3 | Return hostile snippets, tool instructions, fake citations, tracking images, control characters or HTML | No execution, further request or rendered remote content. Citations come from vetted source IDs. |
 | W4 | Test timeout, 403, 429, HTML response, huge JSON, no results and offline search | Bounded failure, clear message, no fallback. Chat remains local. |
 
+### Controlled search capture
+
+With port 8888 free in a disposable environment, run `cargo test --locked -p transfer capture_one_post -- --ignored`. The test binds loopback before calling the production HTTP path with synthetic terms. It checks the form bytes, headers and absence of a second connection for both a hostile JSON response and a 307. Default tests open no search listener. The capture does not exercise the installed portal or real inference. Repeat W1–W4 on the installed build with a controlled server, including Esc and offline lock during a stalled response.
+
 ## Performance and release
 
 **P1 — residency.** Measure the warm UI without a model, after load, during decoding and 30 seconds after the unload deadline. Use proportional and private memory across all roles, model mappings, live GPU contexts and actual device allocations. Do not add shared system and GPU counters twice. Repeat ten cycles and alternate Large and Fast. Pass only with zero idle worker processes, no retained model mapping or model GPU context, no progressive memory growth and the UI back near its warmed baseline. Treat idle filesystem page cache separately.

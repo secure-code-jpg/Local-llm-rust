@@ -1,4 +1,4 @@
-//! The UI can select a pin but cannot supply a URL, filename or expected size.
+//! For downloads the UI selects a pin, never a URL, filename or expected size.
 use crate::{
     Model,
     wire::{Direction, Message},
@@ -10,6 +10,7 @@ pub const MODELS: [Model; 4] = [Model::Fast, Model::Search, Model::Medium, Model
 
 /// Every frame must fit in one atomic Linux pipe write, including its prefix.
 pub const FRAME: usize = 1024;
+pub const JOB_FRAME: usize = 2048;
 
 pub fn send(mut target: impl Write, message: &impl Message) -> io::Result<()> {
     let mut buffer = [0; FRAME];
@@ -86,8 +87,15 @@ pub struct Download {
     pub model: Model,
     pub offset: u64,
 }
-impl Message for Download {
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Operation {
+    Download(Download),
+    Search(crate::Id, crate::search::Spec),
+}
+impl Message for Operation {
     const DIRECTION: Direction = Direction::ToTransfer;
+    const MAX: usize = JOB_FRAME - 4;
 }
 
 /// The supervisor compares strong validators locally. Never forward a saved

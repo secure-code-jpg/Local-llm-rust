@@ -72,7 +72,7 @@ The supervisor uses the storage library for private files. The helper reads only
 
 The separate core library uses serde 1.0.230 with derive and serde_json 1.0.157 (both MIT OR Apache-2.0) for bounded typed frames. The new transitive pins are itoa 1.0.19 (MIT OR Apache-2.0) and zmij 1.0.23 (MIT). The Flatpak stages the crate so Cargo can resolve the workspace offline. The UI calls the core state machine directly for inference. The supervisor owns a separate core state machine for actual transfers. Dedicated reader and writer threads use bounded channels to keep pipe I/O off the UI thread.
 
-The transfer binary uses ureq 3.6.0 with only the rustls feature and url 2.5.9 for canonical HTTPS destinations (both MIT OR Apache-2.0). The pinned ureq resolver API supplies checked socket addresses to the default connector. TLS uses rustls, AWS-LC and WebPKI roots. There is no cookie jar, decompressor or proxy configuration. The SDK needs a C compiler for the TLS provider. Re-run destination and header checks when changing HTTP dependencies.
+The transfer binary uses ureq 3.6.0 with only the rustls feature and url 2.5.9 for canonical HTTPS destinations (both MIT OR Apache-2.0). Core also uses the existing url pin so the UI, supervisor and helper validate the same canonical destination. Transfer uses the existing serde pins with serde_json’s `raw_value` feature to borrow individual JSON hits without building a full result tree. The pinned ureq resolver API supplies checked socket addresses to the default connector. TLS uses rustls, AWS-LC and WebPKI roots. There is no cookie jar, decompressor or proxy configuration. The SDK needs a C compiler for the TLS provider. Re-run destination and header checks when changing HTTP dependencies.
 
 ## Step 01 build inputs
 

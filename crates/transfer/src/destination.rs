@@ -2,7 +2,7 @@
 //! the validated addresses. Never hand it an unvalidated fallback resolver.
 use std::{
     net::{IpAddr, SocketAddr, ToSocketAddrs},
-    sync::mpsc::sync_channel,
+    sync::mpsc::{RecvTimeoutError, sync_channel},
     time::Duration,
 };
 use ureq::{
@@ -77,7 +77,7 @@ fn public(ip: IpAddr) -> bool {
 }
 
 #[derive(Debug)]
-struct CheckedDns;
+struct CheckedDns(Option<Url>);
 
 impl CheckedDns {
     fn validate(
@@ -100,10 +100,22 @@ impl CheckedDns {
 
 impl Resolver for CheckedDns {
     fn resolve(&self, uri: &Uri, _: &Config, _: NextTimeout) -> Result<ResolvedSocketAddrs, Error> {
-        let host = uri
-            .host()
-            .filter(|h| approved(h))
-            .ok_or(Error::HostNotFound)?;
+        let host = uri.host().ok_or(Error::HostNotFound)?;
+        let timeout = if let Some(target) = &self.0 {
+            if uri != target.as_str() {
+                return Err(Error::HostNotFound);
+            }
+            if target.as_str() == local_llm_core::search::LOCAL {
+                let mut local = self.empty();
+                local.push(SocketAddr::from(([127, 0, 0, 1], 8888)));
+                return Ok(local);
+            }
+            SEARCH_CONNECT
+        } else if approved(host) {
+            CONNECT
+        } else {
+            return Err(Error::HostNotFound);
+        };
         if uri.scheme_str() != Some("https") || uri.port().is_some() {
             return Err(Error::HostNotFound);
         }
@@ -112,11 +124,32 @@ impl Resolver for CheckedDns {
         std::thread::Builder::new().spawn(move || {
             let _ = tx.send((host.as_str(), 443).to_socket_addrs());
         })?;
-        let answers = rx
-            .recv_timeout(CONNECT)
-            .map_err(|_| Error::HostNotFound)??;
+        let answers = rx.recv_timeout(timeout).map_err(|reason| match reason {
+            RecvTimeoutError::Timeout => Error::Timeout(ureq::Timeout::Resolve),
+            RecvTimeoutError::Disconnected => Error::HostNotFound,
+        })??;
         self.validate(answers)
     }
+}
+
+const SEARCH_CONNECT: Duration = Duration::from_secs(5);
+
+pub fn search_agent(target: Url) -> Agent {
+    let config = Agent::config_builder()
+        .proxy(None)
+        .https_only(target.as_str() != local_llm_core::search::LOCAL)
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .max_idle_connections(0)
+        .max_response_header_size(32 * 1024)
+        .timeout_connect(Some(SEARCH_CONNECT))
+        .timeout_global(Some(local_llm_core::search::TIMEOUT))
+        .build();
+    Agent::with_parts(
+        config,
+        DefaultConnector::default(),
+        CheckedDns(Some(target)),
+    )
 }
 
 pub fn agent() -> Agent {
@@ -132,7 +165,7 @@ pub fn agent() -> Agent {
         .timeout_recv_response(Some(IDLE))
         .timeout_global(Some(Duration::from_secs(7200)))
         .build();
-    Agent::with_parts(config, DefaultConnector::default(), CheckedDns)
+    Agent::with_parts(config, DefaultConnector::default(), CheckedDns(None))
 }
 
 #[cfg(test)]
@@ -155,7 +188,7 @@ mod tests {
             assert!(redirect(raw).is_err());
         }
         let valid = "1.1.1.1:443".parse().unwrap();
-        assert!(CheckedDns.validate([valid].into_iter()).is_ok());
+        assert!(CheckedDns(None).validate([valid].into_iter()).is_ok());
         for bad in [
             "127.0.0.1:443",
             "169.254.169.254:443",
@@ -167,7 +200,7 @@ mod tests {
             "[fc00::1]:443",
         ] {
             assert!(
-                CheckedDns
+                CheckedDns(None)
                     .validate([valid, bad.parse().unwrap()].into_iter())
                     .is_err()
             );

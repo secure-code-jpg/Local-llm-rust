@@ -25,6 +25,7 @@ pub enum Direction {
     ModelStatus,
     ToTransfer,
     TransferHeaders,
+    SearchResults,
 }
 
 pub trait Message: Serialize {
