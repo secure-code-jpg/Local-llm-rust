@@ -1,7 +1,7 @@
 name: Flatpak
 on:
   push:
-    branches: [main]
+    branches: [main, builds/flatpak-f5c159f]
     paths-ignore: ['**.md']
   pull_request:
     branches: [main]
@@ -28,7 +28,11 @@ jobs:
       - name: Check out the sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/heads/main
           persist-credentials: false
+
+      - name: Verify the requested source revision
+        run: test "$(git rev-parse HEAD)" = f5c159f8cc10dc5f1875dc5f7e05a2a49d15d5e9b5985bacbe3bcc5a8787397b
 
       - name: Install build and headless Wayland tools
         run: |
@@ -113,3 +117,24 @@ jobs:
           python3 packaging/verify.py
           if [[ "$FAST_FIXTURE" = true ]]; then packaging/cpu-check.sh; fi
           TEST
+
+      - name: Save the checked Flatpak for download
+        if: github.event_name == 'push' && github.ref == 'refs/heads/builds/flatpak-f5c159f'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/LocalLlm.flatpak
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Save build inputs and checksums
+        if: github.event_name == 'push' && github.ref == 'refs/heads/builds/flatpak-f5c159f'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: LocalLlm-f5c159f-checksums
+          path: |
+            dist/SHA256SUMS
+            dist/LocalLlm.inputs
+            dist/LocalLlm.payload.sha256
+          if-no-files-found: error
+          retention-days: 14
