@@ -19,6 +19,9 @@
 | 13 | Packaging | In progress | [B1–B3](docs/TESTING.md#candidate-checks) on the installed candidate and a clean rebuild |
 | 14 | Full Step 12 review with GPU | Pending | Repeat the [full review](docs/TESTING.md#full-system-review) on physical Intel graphics, compare CPU, then verify R1 |
 
+## Step 13 · 0.8 handoff
+The [checked build](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/51019636977) of `f5c159f` passed. All three checksums matched locally. This separate branch publishes those exact artifacts for the owner. Verify the published asset digest next. Intel hardware tests remain open.
+
 ## Step 13 · 2026-12-21
 
 - **Implemented.** Added an offline dependency inventory, source and license notices, build inputs, bundle and payload checksums, and an optional two-build comparison. The disposable workflow now checks upgrade, abrupt exit, staging cleanup, offline restart, both uninstall modes and clean reinstall. No new app permissions, runtime dependencies or model downloads.

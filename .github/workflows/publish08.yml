@@ -1,0 +1,52 @@
+name: Publish verified Local LLM 0.8
+on:
+  push:
+    branches: [builds/publish-08-f5c159f]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify pinned artifacts and publish v0.8
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: secure-code-jpg/Local-llm-rust
+        run: |
+          set -euo pipefail
+          sha=f5c159f8cc10dc5f1875dc5f7e05a2a49d15d5e9b5985bacbe3bcc5a8787397b
+          test "$(gh api repos/$GH_REPO/commits/main --jq .sha)" = "$sha"
+          gh api repos/$GH_REPO/actions/artifacts/17532625078/zip > LocalLlm.flatpak
+          gh api repos/$GH_REPO/actions/artifacts/17532465466/zip > reports.zip
+          echo 'e71e46c1bf756e9d465de0f1034a0034802ad276048c97ea0fd1014057f226f7  LocalLlm.flatpak' | sha256sum -c
+          echo '6b9535f2ee5f761a9829d1910aa52b43f398c00299c9432dcfebe271b70907e3  reports.zip' | sha256sum -c
+          unzip reports.zip
+          sha256sum -c SHA256SUMS
+          test "$(head -1 LocalLlm.inputs)" = "$sha"
+          cat > notes.md <<'NOTES'
+          Local LLM 0.8 runs local chat on Linux x86_64 with Wayland. CPU inference is the default. Intel integrated graphics acceleration through Vulkan is optional and still awaits hardware validation.
+
+          ### Install and launch
+
+          Download **LocalLlm.flatpak** below. The app needs the Freedesktop 26.08 runtime and Flatpak spawn portal version 8 or newer. Models are downloaded separately from the Models view.
+
+          ```sh
+          flatpak install --user --bundle ./LocalLlm.flatpak
+          flatpak run --user io.github.secure_code_jpg.LocalLlm
+          ```
+
+          ### Build verification
+
+          The [GitHub Actions build](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/51019636977) passed the automated checks, including sandbox isolation and installed lifecycle tests. Full desktop testing remains open.
+
+          SHA-256 for `LocalLlm.flatpak`
+
+          ```text
+          e71e46c1bf756e9d465de0f1034a0034802ad276048c97ea0fd1014057f226f7
+          ```
+
+          [Build instructions and dependency sources](https://github.com/secure-code-jpg/Local-llm-rust/blob/v0.8/docs/BUILD.md)
+          NOTES
+          gh release create v0.8 --target "$sha" --latest --title "Local LLM 0.8" --notes-file notes.md LocalLlm.flatpak SHA256SUMS LocalLlm.inputs LocalLlm.payload.sha256
