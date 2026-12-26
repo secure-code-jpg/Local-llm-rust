@@ -7,7 +7,9 @@
 - **Changed.** Accept Secureblue’s existing read-only OS override only for the outer process with its matching hardened_malloc library. Keep the child profiles free of host mounts and unset the inaccessible preload in portal spawns. The manifest and approved network destinations are unchanged.
 - **Changed.** A single reply frame precedes the raw payload. Loader warnings on stderr can no longer corrupt the validator. Report specific transfer failures without exposing signed links. The opt-in Fast fixture now exercises the packaged downloader before offline CPU loading.
 - **Checked.** 39 targeted Rust tests, six proof tests, formatting and strict Clippy passed. Reproduced the startup denial with a real hardened_malloc preload in a disposable namespace. The updated supervisor passed that check and reached the bus check. All four immutable routes returned GGUF prefixes and the expected lengths through the cloud transport. The installed transfer and a full Secureblue desktop launch remain separate checks.
-- **Next.** Run the opt-in installed Fast check, then verify cancellation and resume on the installed app.
+- **Evidence.** The [installed build](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52025566841) passed the isolation, lifecycle and offline Wayland checks. A disposable test with a simulated portal, real hardened_malloc and cloud transport verified Fast twice, including a mid-stream cancellation and resume. Fresh prefixes and tail ranges passed for all four models. Injecting a loader warning broke the previous validator pipe with an integrity error. A blocked connection reproduced the old generic network error.
+- **Fixture.** The [first live run](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52025583290) exited with status 77 before a download. Give the supervisor clean standard streams and close inherited runner descriptors as in the offline test. Keep the production descriptor guard unchanged.
+- **Next.** Repeat the opt-in installed Fast check, then verify cancellation and resume on the installed app.
 
 ## Step 04 · Model selection · 2026-12-26
 

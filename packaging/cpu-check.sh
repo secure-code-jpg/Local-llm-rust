@@ -23,12 +23,9 @@ flatpak build-bundle "$tmp/repo" "$tmp/test.flatpak" "$app"
 flatpak install --user --noninteractive --reinstall --bundle "$tmp/test.flatpak"
 umask 077
 trap 'rm -f -- "$file"; rm -rf -- "$tmp"' EXIT
-timeout 330 flatpak run --user "$app"
-test "$(stat -c %s "$file")" = 532517120
-echo "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517  $file" | sha256sum --check --status
-echo 'Fast fixture verified. Launching with networking revoked.'
 # Bound the host observations and only print fixed markers or numeric samples.
-python3 - <<'PYTHON'
+python3 - "$file" <<'PYTHON'
+import hashlib
 import os
 import re
 import subprocess
@@ -38,6 +35,26 @@ import time
 
 sys.path.insert(0, "packaging")
 from verify import APP, RUN, idle_sample, report_idle
+
+
+# Give the supervisor clean standard streams in both launches. The runner
+# itself can have socket-backed streams or extra inherited descriptors.
+with tempfile.TemporaryFile() as log:
+    result = subprocess.run(
+        ["flatpak", "run", "--user", APP], timeout=330,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log,
+    )
+    output = os.pread(log.fileno(), 65536, 0)
+    if result.returncode or b"Fast downloaded and verified by the installed supervisor" not in output.splitlines():
+        failure = re.search(rb"Fast download failed: ([A-Za-z0-9()]{1,48})", output)
+        reason = failure[1].decode() if failure else f"status {result.returncode}"
+        raise RuntimeError(f"Installed Fast download failed: {reason}")
+
+with open(sys.argv[1], "rb") as model:
+    if (os.fstat(model.fileno()).st_size != 532517120 or hashlib.file_digest(model, "sha256").hexdigest()
+            != "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517"):
+        raise RuntimeError("Fast fixture mismatch")
+print("Installed Fast download verified. Launching with networking revoked.")
 
 
 def wait_for(marker, timeout):
