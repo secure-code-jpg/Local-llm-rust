@@ -42,6 +42,8 @@ search:
 
 The Step 06 helper allows exactly `huggingface.co` and `us.aws.cdn.hf.co`. An authorized route check on 2026-12-18 observed the latter for all four pinned revisions. Unknown routes fail closed. A separate isolated Fast probe streamed 532,517,120 bytes and matched the catalog SHA-256. It discarded the bytes and did not exercise the installed Flatpak.
 
+The downloader distinguishes startup, DNS, connection, TLS, HTTP status, redirect, response validation and interrupted streams. The helper returns only a bounded failure category or status code. Never copy remote error text, signed URLs or loader warnings into the UI.
+
 The helper requires one exact Content-Length, identity encoding and no Transfer-Encoding. Only a strong ETag enables resume. The supervisor stores its SHA-256 fingerprint alongside the pinned catalog digest. It compares both before appending and checks the full model digest before publishing. A stale range or validator needs an explicit restart.
 
 The supervisor accepts only IDs from [the embedded catalog](../catalog/models.json). Construct the initial URL solely from that entry using `https://huggingface.co/{repository}/resolve/{revision}/{filename}`. Use the full 40-character commit ID. Do not call a catalog API, use `main`, accept arbitrary download URLs or upload client data.

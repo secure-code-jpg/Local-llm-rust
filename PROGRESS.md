@@ -2,6 +2,13 @@
 
 **4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Chat requires an installed model. Keyboard and idle behavior on Sway still need confirmation.
 
+## Steps 02 and 06 · Secureblue startup and model transfers
+
+- **Changed.** Accept Secureblue’s existing read-only OS override only for the outer process with its matching hardened_malloc library. Keep the child profiles free of host mounts and unset the inaccessible preload in portal spawns. The manifest and approved network destinations are unchanged.
+- **Changed.** A single reply frame precedes the raw payload. Loader warnings on stderr can no longer corrupt the validator. Report specific transfer failures without exposing signed links. The opt-in Fast fixture now exercises the packaged downloader before offline CPU loading.
+- **Checked.** 39 targeted Rust tests, six proof tests, formatting and strict Clippy passed. Reproduced the startup denial with a real hardened_malloc preload in a disposable namespace. The updated supervisor passed that check and reached the bus check. All four immutable routes returned GGUF prefixes and the expected lengths through the cloud transport. The installed transfer and a full Secureblue desktop launch remain separate checks.
+- **Next.** Run the opt-in installed Fast check, then verify cancellation and resume on the installed app.
+
 ## Step 04 · Model selection · 2026-12-26
 
 - **In progress.** Removed simulated downloads, replies, preview settings and their timer thread. The supervisor inventory now drives Chat and Models from the first frame. An unavailable model leaves the draft intact.
@@ -13,11 +20,11 @@
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |
 | 01 | Flatpak skeleton | Verified | [B1 on GitHub Actions](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50129920138) |
-| 02 | Isolation | Verified | [Installed supervisor and synthetic worker checks](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181758792) |
+| 02 | Isolation | Verified | [Installed supervisor and synthetic worker checks](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181758792). Verify the Secureblue override on the desktop. |
 | 03 | State machine | Verified | [L1–L3](crates/core/tests/lifecycle.rs) and [frame tests](crates/core/tests/wire.rs) |
 | 04 | UI | In progress | Mock flow passed in egui. Sway workspace test remains unverified. |
 | 05 | Catalog and storage | In progress | M1–M3 and the Fast handoff passed on the original layout. Repeat the installed handoff with linked home directories and check exit before deletion. |
-| 06 | Downloads | In progress | Fast digest confirmed independently. Verify installed transfer, cancellation and offline restart. |
+| 06 | Downloads | In progress | Four routes checked. Verify installed transfer, cancellation, resume and offline restart. |
 | 07 | CPU | Verified | [Installed Fast, Stop and unload](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50301054248) and [UI retry test](crates/ui/src/live.rs) |
 | 08 | Vulkan | Implemented | [Flatpak CI](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50657253396) passed. Hardware validation is Step 10. |
 | 09 | Memory recovery | In progress | [Ten Fast cycles and idle eviction](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949) passed. Repeat across presets on the [Wayland desktop](docs/TESTING.md#intel-hardware-checks). |

@@ -49,13 +49,15 @@ pub enum Local {
     Verified,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Problem {
     Offline,
     Cancelled,
     DiskFull,
     Storage,
     Integrity,
+    Helper,
+    Download(Failure),
     Network,
     Timeout,
 }
@@ -105,6 +107,23 @@ impl Message for Operation {
 pub struct Headers {
     pub etag: Option<String>,
 }
-impl Message for Headers {
+
+/// Keep remote text, signed URLs and OS diagnostics out of the control plane.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Failure {
+    Dns,
+    Connect,
+    Tls,
+    Http(u16),
+    Redirect,
+    Response,
+    Timeout,
+}
+
+/// Exactly one bounded frame before the model bytes. A failure has no body.
+#[derive(Serialize, Deserialize)]
+pub struct DownloadReply(pub Result<Headers, Failure>);
+impl Message for DownloadReply {
+    const MAX: usize = FRAME - 4;
     const DIRECTION: Direction = Direction::TransferHeaders;
 }

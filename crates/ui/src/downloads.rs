@@ -2,7 +2,7 @@
 use eframe::egui::{Button, Ui};
 use local_llm_core::{
     cpu::Client,
-    downloads::{Local, MODELS, Problem, Request, Status},
+    downloads::{Failure, Local, MODELS, Problem, Request, Status},
 };
 use std::sync::mpsc::SyncSender;
 
@@ -95,8 +95,25 @@ impl Downloads {
                 Problem::DiskFull => "Not enough disk space. Free space and try again.",
                 Problem::Storage => "Could not save the file. Check storage permissions.",
                 Problem::Integrity => "File or validator mismatch. Restart the download.",
-                Problem::Network => "Transfer failed. Check connectivity or restart the download.",
-                Problem::Timeout => "Transfer timed out. Resume or try again.",
+                Problem::Helper => "The isolated downloader stopped before replying.",
+                Problem::Download(Failure::Dns) => "DNS failed or returned a blocked address.",
+                Problem::Download(Failure::Connect) => "Could not connect to the model server.",
+                Problem::Download(Failure::Tls) => "Could not establish a secure TLS connection.",
+                Problem::Download(Failure::Redirect) => {
+                    "The model server sent an unapproved redirect."
+                }
+                Problem::Download(Failure::Http(429)) => "Too many requests. Try again later.",
+                Problem::Download(Failure::Http(code)) => {
+                    ui.label(format!("The model server returned HTTP {code}."));
+                    return;
+                }
+                Problem::Download(Failure::Response) => {
+                    "Unexpected model size, encoding or range. Restart the download."
+                }
+                Problem::Network => "Download interrupted. Resume or try again.",
+                Problem::Timeout | Problem::Download(Failure::Timeout) => {
+                    "Transfer timed out. Resume or try again."
+                }
             });
         }
     }

@@ -42,6 +42,20 @@ pub fn network_granted() -> Result<bool> {
     Ok(value(&info()?, "[Context]", "shared") == "network")
 }
 
+// Secureblue supplies the library through a system Flatpak override. Only the
+// outer process can see that mount. Never accept a preload list or extra grant.
+fn allocator_mount(role: Role, filesystems: &str, preload: &str) -> bool {
+    role == Role::Bootstrap
+        && filesystems == "host-os:ro"
+        && matches!(
+            preload,
+            "/var/run/host/usr/lib64/libhardened_malloc.so"
+                | "/var/run/host/usr/lib64/glibc-hwcaps/x86-64-v2/libhardened_malloc.so"
+                | "/var/run/host/usr/lib64/glibc-hwcaps/x86-64-v3/libhardened_malloc.so"
+                | "/var/run/host/usr/lib64/glibc-hwcaps/x86-64-v4/libhardened_malloc.so"
+        )
+}
+
 pub fn context(role: Role) -> Result<()> {
     let info = info()?;
     let child = !matches!(role, Role::Bootstrap | Role::Sealed);
@@ -77,7 +91,13 @@ pub fn context(role: Role) -> Result<()> {
     if field("devices") != if gpu { "dri" } else { "" } {
         return Err("unexpected device grants");
     }
-    if !field("filesystems").is_empty() || !field("features").is_empty() {
+    let filesystems = field("filesystems");
+    if !field("features").is_empty()
+        || (!filesystems.is_empty()
+            && !env::var("LD_PRELOAD").is_ok_and(|path| {
+                allocator_mount(role, filesystems, &path) && Path::new(&path).is_file()
+            }))
+    {
         return Err("unexpected filesystem or features");
     }
     if child {
@@ -100,4 +120,19 @@ pub fn context(role: Role) -> Result<()> {
         return Err("unexpected parent sharing");
     }
     Ok(())
+}
+
+#[test]
+fn only_the_outer_allocator_can_use_the_read_only_os_mount() {
+    const LIB: &str = "/var/run/host/usr/lib64/glibc-hwcaps/x86-64-v3/libhardened_malloc.so";
+    assert!(allocator_mount(Role::Bootstrap, "host-os:ro", LIB));
+    for role in [Role::Ui, Role::Transfer, Role::Cpu, Role::Gpu] {
+        assert!(!allocator_mount(role, "host-os:ro", LIB));
+    }
+    for grant in ["host-os", "host-os:rw", "host:ro", "host-os:ro;home:ro"] {
+        assert!(!allocator_mount(Role::Bootstrap, grant, LIB));
+    }
+    for path in ["", "/tmp/libhardened_malloc.so", &format!("{LIB}:other.so")] {
+        assert!(!allocator_mount(Role::Bootstrap, "host-os:ro", path));
+    }
 }

@@ -124,10 +124,13 @@ impl Resolver for CheckedDns {
         std::thread::Builder::new().spawn(move || {
             let _ = tx.send((host.as_str(), 443).to_socket_addrs());
         })?;
-        let answers = rx.recv_timeout(timeout).map_err(|reason| match reason {
-            RecvTimeoutError::Timeout => Error::Timeout(ureq::Timeout::Resolve),
-            RecvTimeoutError::Disconnected => Error::HostNotFound,
-        })??;
+        let answers = rx
+            .recv_timeout(timeout)
+            .map_err(|reason| match reason {
+                RecvTimeoutError::Timeout => Error::Timeout(ureq::Timeout::Resolve),
+                RecvTimeoutError::Disconnected => Error::HostNotFound,
+            })?
+            .map_err(|_| Error::HostNotFound)?;
         self.validate(answers)
     }
 }

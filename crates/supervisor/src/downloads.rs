@@ -11,8 +11,8 @@ use local_llm_core::{
     Action, Command, Event, Id, Model, NetworkCommand, Review, State, Transfer,
     cpu::{Attempt, Client, Notice, Reply, Request as CpuRequest},
     downloads::{
-        Download, FRAME, Headers, Local, MODELS, Operation, Problem, Progress, Request, Status,
-        send,
+        Download, DownloadReply, FRAME, Local, MODELS, Operation, Problem, Progress, Request,
+        Status, send,
     },
     search::{Outcome, Spec},
     wire,
@@ -46,7 +46,7 @@ enum Signal {
     Invalid,
     Prepared,
     Bytes(u64),
-    Done(io::Result<Staged>),
+    Done(std::result::Result<Staged, Problem>),
 }
 
 fn notify(sender: &SyncSender<Signal>, event: Signal) {
@@ -238,12 +238,7 @@ impl Session<'_> {
         Ok(())
     }
 
-    fn start(
-        &mut self,
-        id: Id,
-        data: PipeWriter,
-        metadata: PipeWriter,
-    ) -> Result<(u32, Option<Problem>)> {
+    fn start(&mut self, id: Id, data: PipeWriter) -> Result<(u32, Option<Problem>)> {
         let out = self.core.apply(Duration::ZERO, Action::Approve(id));
         let Some(NetworkCommand::Start(job)) = out.network else {
             return Err("approval revoked");
@@ -254,7 +249,7 @@ impl Session<'_> {
         let (read, input) = io::pipe().map_err(|_| "request pipe")?;
         let pid = self
             .portal
-            .spawn(Role::Transfer, read, data, metadata, None)?;
+            .spawn(Role::Transfer, read, data, crate::portal::silent()?, None)?;
         let result =
             self.approvals
                 .dispatch(self.status.revision, input, Download { model, offset });
@@ -269,22 +264,29 @@ impl Session<'_> {
         });
         self.status.problem = None;
         self.update()?;
-        let (data, write) = io::pipe().map_err(|_| "model pipe")?;
+        let (mut data, write) = io::pipe().map_err(|_| "model pipe")?;
         let exit_pipe = data.try_clone().map_err(|_| "transfer exit pipe")?;
-        let (metadata, control) = io::pipe().map_err(|_| "metadata pipe")?;
-        let mut pipes = Some((write, control));
+        let mut writer = Some(write);
         let stop = Arc::new(AtomicBool::new(false));
         let cancelled = stop.clone();
         let sender = self.sender.clone();
         let disk = std::thread::spawn(move || {
             let mut last = Instant::now();
+            let mut rejection = None;
             let result = store.parts().0.stage(
                 model,
                 offset,
                 || {
                     notify(&sender, Signal::Prepared);
-                    let header = wire::read::<Headers>(metadata, &mut [0; FRAME])?;
-                    Ok((header, data))
+                    // Read exactly the prelude, leaving the first model byte in the pipe.
+                    match wire::read::<DownloadReply>(&mut data, &mut [0; FRAME]) {
+                        Ok(DownloadReply(Ok(headers))) => return Ok((headers, data)),
+                        Ok(DownloadReply(Err(reason))) => {
+                            rejection = Some(Problem::Download(reason))
+                        }
+                        Err(_) => rejection = Some(Problem::Helper),
+                    }
+                    Err(ErrorKind::InvalidData.into())
                 },
                 || cancelled.load(Ordering::Relaxed),
                 |received| {
@@ -296,6 +298,7 @@ impl Session<'_> {
                     }
                 },
             );
+            let result = result.map_err(|error| rejection.unwrap_or_else(|| problem(error)));
             notify(&sender, Signal::Done(result));
             store
         });
@@ -335,7 +338,7 @@ impl Session<'_> {
                 stopping = true;
                 stop.store(true, Ordering::Relaxed);
                 let _ = self.core.apply(start.elapsed(), Action::Cancel(id));
-                pipes.take(); // unblock a prepared reader even if no child started
+                writer.take(); // unblock a prepared reader even if no child started
                 if let Some(child) = pid {
                     self.portal.terminate(child)?;
                 }
@@ -343,8 +346,8 @@ impl Session<'_> {
             }
             match self.events.try_recv() {
                 Ok(Signal::Prepared) => {
-                    if let Some((data, metadata)) = pipes.take() {
-                        let (child, error) = self.start(id, data, metadata)?;
+                    if let Some(data) = writer.take() {
+                        let (child, error) = self.start(id, data)?;
                         pid = Some(child);
                         failure = error;
                         limit = Instant::now() + IDLE;
@@ -356,8 +359,11 @@ impl Session<'_> {
                     self.update()?;
                 }
                 Ok(Signal::Done(result)) => {
-                    if let Err(e) = result.as_ref() {
-                        failure.get_or_insert_with(|| problem(io::Error::from(e.kind())));
+                    // Portal exit and the disk thread can arrive in either order.
+                    if let Err(reason) = &result
+                        && matches!(failure, None | Some(Problem::Network))
+                    {
+                        failure = Some(*reason);
                     }
                     staged = Some(result);
                     if !stopping {

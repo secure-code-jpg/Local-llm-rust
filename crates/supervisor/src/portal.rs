@@ -189,6 +189,9 @@ impl Portal {
         let mut remove = vec![
             "DBUS_SESSION_BUS_ADDRESS",
             "DBUS_SYSTEM_BUS_ADDRESS",
+            // A system override can reapply this after CLEAR_ENV. SANDBOX
+            // removes the host OS mount, so its library cannot load here.
+            "LD_PRELOAD",
             "DISPLAY",
             "http_proxy",
             "https_proxy",

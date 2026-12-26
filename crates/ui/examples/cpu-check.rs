@@ -44,7 +44,32 @@ fn main() -> io::Result<()> {
     let Notice::Inventory(status) = read()? else {
         return Err(io::Error::other("expected inventory"));
     };
-    assert!(!status.permitted);
+    // Only the opt-in fixture installs this executable as the UI. Acquire Fast
+    // through the shipped downloader, then exit for a separate offline run.
+    if status.permitted {
+        assert!(status.files == [Local::Absent; 4]);
+        send(
+            &mut io::stdout().lock(),
+            &Client::Models(ModelRequest::Download {
+                revision: status.revision,
+                model: Model::Fast,
+                offset: 0,
+            }),
+            &mut scratch,
+        )?;
+        while let Notice::Inventory(next) = read()? {
+            if let Some(reason) = next.problem {
+                return Err(io::Error::other(format!(
+                    "Fast download failed: {reason:?}"
+                )));
+            }
+            if next.active.is_none() && next.files[0] == Local::Verified {
+                eprintln!("Fast downloaded and verified by the installed supervisor");
+                return Ok(());
+            }
+        }
+        return Err(io::Error::other("unexpected download reply"));
+    }
     assert!(matches!(
         status.files,
         [Local::Present, Local::Absent, Local::Absent, Local::Absent]

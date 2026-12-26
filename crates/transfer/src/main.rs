@@ -1,11 +1,11 @@
 #![forbid(unsafe_code)]
 //! Exactly one transfer per process. The parent owns all files and hashing.
-//! stdin = one authorization, stdout = raw bytes, stderr = typed metadata only.
+//! stdin = one authorization, stdout = one reply followed by raw model bytes.
 mod destination;
 mod search;
 
 use local_llm_core::{
-    downloads::{self, Download, Headers, JOB_FRAME, Operation},
+    downloads::{self, Download, DownloadReply, Failure, Headers, JOB_FRAME, Operation},
     wire::{self, Message},
 };
 use sandbox::Role;
@@ -62,46 +62,73 @@ fn validate(response: &Response<Body>, offset: u64, size: u64) -> Result<Headers
     })
 }
 
-fn fetch(
-    job: Download,
-    mut get: impl FnMut(&url::Url, u64) -> Result<Response<Body>, ()>,
-    metadata: impl Write,
-    mut output: impl Write,
-) -> Result<(), ()> {
+fn transport(error: ureq::Error) -> Failure {
+    match error {
+        ureq::Error::HostNotFound => Failure::Dns,
+        ureq::Error::Timeout(_) => Failure::Timeout,
+        ureq::Error::Io(e) if e.kind() == io::ErrorKind::TimedOut => Failure::Timeout,
+        ureq::Error::Tls(_) | ureq::Error::Rustls(_) => Failure::Tls,
+        ureq::Error::StatusCode(code) => Failure::Http(code),
+        ureq::Error::Protocol(_) | ureq::Error::LargeResponseHeader(..) => Failure::Response,
+        _ => Failure::Connect,
+    }
+}
+
+fn open(
+    job: &Download,
+    mut get: impl FnMut(&url::Url, u64) -> Result<Response<Body>, ureq::Error>,
+) -> Result<(Headers, Body), Failure> {
     let pin = storage::artifact(job.model);
     if job.offset >= pin.bytes {
-        return Err(());
+        return Err(Failure::Response);
     }
-    let mut url = destination::origin(pin)?;
+    let mut url = destination::origin(pin).map_err(|_| Failure::Redirect)?;
     for hop in 0..=4 {
-        let mut response = get(&url, job.offset)?;
+        let response = get(&url, job.offset).map_err(transport)?;
         if matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
             if hop == 4 {
-                return Err(());
+                break;
             }
-            url = destination::redirect(one(response.headers(), "location")?.ok_or(())?)?;
+            url = one(response.headers(), "location")
+                .and_then(|value| destination::redirect(value.ok_or(())?))
+                .map_err(|_| Failure::Redirect)?;
             continue;
         }
-        let headers = validate(&response, job.offset, pin.bytes)?;
-        downloads::send(metadata, &headers).map_err(|_| ())?;
-        let mut input = response.body_mut().as_reader();
-        let mut buffer = [0; 64 * 1024];
-        let mut left = pin.bytes - job.offset;
-        while left != 0 {
-            let limit = left.min(buffer.len() as u64) as usize;
-            let n = input.read(&mut buffer[..limit]).map_err(|_| ())?;
-            if n == 0 {
-                return Err(());
-            }
-            output.write_all(&buffer[..n]).map_err(|_| ())?;
-            left -= n as u64;
-        }
-        if input.read(&mut buffer[..1]).map_err(|_| ())? != 0 {
+        let headers = validate(&response, job.offset, pin.bytes).map_err(|_| Failure::Response)?;
+        return Ok((headers, response.into_body()));
+    }
+    Err(Failure::Redirect)
+}
+
+fn fetch(
+    job: Download,
+    get: impl FnMut(&url::Url, u64) -> Result<Response<Body>, ureq::Error>,
+    mut output: impl Write,
+) -> Result<(), ()> {
+    let (headers, mut body) = match open(&job, get) {
+        Ok(response) => response,
+        Err(error) => {
+            downloads::send(output, &DownloadReply(Err(error))).map_err(|_| ())?;
             return Err(());
         }
-        return output.flush().map_err(|_| ());
+    };
+    downloads::send(&mut output, &DownloadReply(Ok(headers))).map_err(|_| ())?;
+    let mut input = body.as_reader();
+    let mut buffer = [0; 64 * 1024];
+    let mut left = storage::artifact(job.model).bytes - job.offset;
+    while left != 0 {
+        let limit = left.min(buffer.len() as u64) as usize;
+        let n = input.read(&mut buffer[..limit]).map_err(|_| ())?;
+        if n == 0 {
+            return Err(());
+        }
+        output.write_all(&buffer[..n]).map_err(|_| ())?;
+        left -= n as u64;
     }
-    Err(())
+    if input.read(&mut buffer[..1]).map_err(|_| ())? != 0 {
+        return Err(());
+    }
+    output.flush().map_err(|_| ())
 }
 
 fn run() -> Result<(), ()> {
@@ -131,9 +158,8 @@ fn run() -> Result<(), ()> {
             if offset != 0 {
                 req = req.header("range", format!("bytes={offset}-"));
             }
-            req.call().map_err(|_| ())
+            req.call()
         },
-        io::stderr().lock(),
         io::stdout().lock(),
     )
 }
@@ -164,7 +190,6 @@ mod tests {
             (206, range.as_str(), "3", true),
         ] {
             let mut data = Vec::new();
-            let mut metadata = Vec::new();
             let result = fetch(
                 Download {
                     model: Model::Fast,
@@ -181,12 +206,14 @@ mod tests {
                         .body(Body::builder().data(b"end"))
                         .unwrap())
                 },
-                &mut metadata,
                 &mut data,
             );
             assert_eq!(result.is_ok(), valid);
-            assert_eq!(!metadata.is_empty(), valid);
-            assert_eq!(data.as_slice(), if valid { &b"end"[..] } else { b"" });
+            let mut payload = data.as_slice();
+            let DownloadReply(reply) =
+                wire::read(&mut payload, &mut [0; downloads::FRAME]).unwrap();
+            assert_eq!(reply.is_ok(), valid);
+            assert_eq!(payload, if valid { &b"end"[..] } else { b"" });
         }
     }
 
@@ -227,7 +254,6 @@ mod tests {
                     .body(Body::builder().data(b""))
                     .unwrap())
             },
-            io::sink(),
             io::sink(),
         );
         assert!(result.is_err());
