@@ -1,4 +1,4 @@
-"""Drive the installed demo only inside the isolated headless Sway session."""
+"""Check tab navigation across workspaces in an isolated headless Sway session."""
 import json
 import os
 from pathlib import Path
@@ -22,35 +22,30 @@ def window(node):
 def wait_title(proc, expected):
     for _ in range(120):
         if proc.poll() is not None:
-            raise RuntimeError(f"Demo exited with status {proc.returncode}")
+            raise RuntimeError(f"Local LLM exited with status {proc.returncode}")
         raw = subprocess.check_output(["swaymsg", "-t", "get_tree", "-r"], timeout=3)
         title = window(json.loads(raw))
         if title == f"Local LLM · {expected}":
             print("Observed", expected, flush=True)
             return
         time.sleep(0.1)
-    raise RuntimeError(f"Missing demo state {expected}, window present: {bool(title)}")
+    raise RuntimeError(f"Missing tab {expected}, window present: {bool(title)}")
 
 
 def drive(proc):
     wait_title(proc, "Chat")
-    # Keep one keyboard attached throughout the workspace change. A fresh
-    # virtual seat needs time for Wayland keymap and focus events to arrive.
-    keys = ["wtype", "-s", "1500"]
-    for key, delay in [("2", "1000"), ("d", "5500"), ("1", "800")]:
-        keys.extend(["-M", "ctrl", "-s", "120", "-k", key, "-s", "120",
-                     "-m", "ctrl", "-s", delay])
-    keys.extend(["-d", "60", "Hello", "-s", "400", "-k", "Return", "-s", "150000"])
-    with subprocess.Popen(keys) as keyboard:
-        try:
-            for state in ("Models", "Downloading", "Models", "Chat", "Streaming", "Ready"):
-                wait_title(proc, state)
-            subprocess.run(["swaymsg", "workspace", "number", "2"], check=True, timeout=5)
-            time.sleep(123)
-            subprocess.run(["swaymsg", "workspace", "number", "1"], check=True, timeout=5)
-            wait_title(proc, "Unloaded")
-        finally:
-            keyboard.terminate()
+    def switch(key, title):
+        # Wait for the virtual keyboard to receive its Wayland keymap.
+        subprocess.run(["wtype", "-s", "1500", "-M", "ctrl", "-k", key, "-m", "ctrl"],
+                       check=True, timeout=5)
+        wait_title(proc, title)
+
+    switch("2", "Models")
+    subprocess.run(["swaymsg", "workspace", "number", "2"], check=True, timeout=5)
+    time.sleep(1)
+    subprocess.run(["swaymsg", "workspace", "number", "1"], check=True, timeout=5)
+    switch("3", "Settings")
+    switch("1", "Chat")
 
 
 if __name__ == "__main__":

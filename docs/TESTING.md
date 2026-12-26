@@ -17,11 +17,11 @@ Keep a separate integration suite with real portal, graphics and permission chec
 
 ## UI preview checks
 
-Run `packaging/check.sh` after staging dependencies. The egui test sends keyboard events at 360 × 440 and checks that Shift+Enter edits the draft, Enter sends and Esc stops. Fake timestamps exercise unloading without frames and cancellation before verification.
+Run `packaging/check.sh` after staging dependencies. The keyboard test at 360 × 440 checks tab navigation, draft retention with missing and partial files, a load request for an installed model and cancellation with Esc.
 
-On a disposable CI runner, install the preview and run `packaging/focus.sh` with Sway and wtype available. The test starts its own headless compositor, enters a synthetic prompt, observes streaming and switches workspaces for 123 seconds. It checks the fixed window status on return. Do not send automation input to a personal session.
+On a disposable CI runner, install the preview and run `packaging/focus.sh` with Sway and wtype available. The test starts its own headless compositor and checks tab navigation before and after switching workspaces. Do not send automation input to a personal session. Verify idle unload with a loaded model separately under L4.
 
-For a manual check, start a simulated transfer, click Simulate interruption, then Retry demo. Turn on Lock offline while it resumes and check that progress pauses. Turning the lock off should leave the transfer paused until Resume demo. Check the visible unfocused case and minimize and restore on your desktop.
+With an empty store, type a draft and press Enter. Check that the draft remains editable and no transfer or reply starts. Open Models and toggle Lock offline in Settings. Unlocking must leave downloads idle.
 
 For a live test only with specific authorization, select Fast → Download. Confirm the visible destination and the supervisor’s verified status. Quit, relaunch with `--unshare=network` and check that Models shows the file on disk and disables Download. Check the exact digest independently against the catalog. Use only synthetic fixtures for default tests.
 

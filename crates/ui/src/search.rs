@@ -73,7 +73,7 @@ impl Cpu {
 
 impl Session {
     pub(super) fn searched(&mut self, serial: u64, result: Outcome, now: Duration) {
-        let Some(cpu) = &mut self.cpu else { return };
+        let cpu = &mut self.cpu;
         if serial != cpu.web.serial {
             return;
         }
@@ -180,8 +180,9 @@ fn cancel_drops_late_hits_and_search_cannot_replay_or_inherit_history() {
         search::LOCAL,
     };
     let (tx, rx) = std::sync::mpsc::sync_channel(2);
-    let mut session = Session::default();
-    session.attach(&tx, [false, true, false, false]);
+    let mut status = local_llm_core::downloads::Status::default();
+    status.files[1] = local_llm_core::downloads::Local::Verified;
+    let mut session = Session::new(tx, status);
     let now = Duration::ZERO;
     session.apply(Action::Load(Model::Search), now);
     let Client::Cpu(load) = rx.try_recv().unwrap() else {
@@ -202,7 +203,7 @@ fn cancel_drops_late_hits_and_search_cannot_replay_or_inherit_history() {
         now,
     );
     session.turns.push(("private".into(), "history".into()));
-    session.cpu.as_mut().unwrap().complete[0] = true;
+    session.cpu.complete[0] = true;
     let review = || Spec {
         endpoint: LOCAL.into(),
         query: "edited".into(),
@@ -215,11 +216,7 @@ fn cancel_drops_late_hits_and_search_cannot_replay_or_inherit_history() {
         }])
     };
     let mut question = "question".to_owned();
-    session
-        .cpu
-        .as_mut()
-        .unwrap()
-        .search(review(), &mut question);
+    session.cpu.search(review(), &mut question);
     assert!(
         matches!(rx.try_recv(), Ok(Client::Search(g, 1, spec)) if g == generation && spec == review())
     );
@@ -227,7 +224,7 @@ fn cancel_drops_late_hits_and_search_cannot_replay_or_inherit_history() {
     assert!(matches!(rx.try_recv(), Ok(Client::CancelSearch(1))));
     session.notice(Notice::Search(1, hits()), now);
     assert!(rx.try_recv().is_err() && session.turns.len() == 1);
-    let cpu = session.cpu.as_mut().unwrap();
+    let cpu = &mut session.cpu;
     question = cpu.web.restore.take().unwrap();
     cpu.search(review(), &mut question);
     assert!(matches!(rx.try_recv(), Ok(Client::Search(_, 2, _))));
@@ -256,5 +253,5 @@ fn cancel_drops_late_hits_and_search_cannot_replay_or_inherit_history() {
     assert_eq!(session.turns[1].1.trim(), "Answer [1]");
     assert!(rx.try_recv().is_err());
     session.clear();
-    assert!(session.cpu.unwrap().web.sources.is_empty());
+    assert!(session.cpu.web.sources.is_empty());
 }

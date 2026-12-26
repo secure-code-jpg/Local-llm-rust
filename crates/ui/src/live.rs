@@ -1,16 +1,17 @@
 //! Only the offline UI owns visible chat. No model handles cross these pipes.
 #[path = "search.rs"]
 pub mod search;
-use crate::demo::{Install, Session};
+use crate::downloads::Downloads;
 use eframe::egui;
 use local_llm_core::{
-    Command, Event, Id, Worker,
-    cpu::{Client, Finish, Notice, Placement, Reply, Request, send},
+    Action, Command, Event, Id, Model, State, Worker,
+    cpu::{Client, Finish, Notice, Placement, QUESTION, Reply, Request, send},
+    downloads::{MODELS, Status},
     wire,
 };
 use std::{
     io,
-    sync::{Arc, Condvar, Mutex, mpsc},
+    sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -25,7 +26,6 @@ pub struct Cpu {
     closing: bool,
     pub blocked: bool,
     complete: [bool; 32],
-    pub demo_turns: usize,
     pub vulkan: bool,
     pub placement: Option<Placement>,
 }
@@ -118,49 +118,152 @@ impl Cpu {
     }
 }
 
+pub struct Session {
+    pub cpu: Cpu,
+    pub downloads: Downloads,
+    pub selected: usize,
+    pub note: &'static str,
+    core: State,
+    pub loaded: Option<usize>,
+    pub turns: Vec<(String, String)>,
+    background: bool,
+    pub closed: bool,
+    pub unloaded: bool,
+}
+
 impl Session {
-    pub fn attach(&mut self, tx: &mpsc::SyncSender<Client>, inventory: [bool; 4]) {
-        if self.cpu.is_none() && !inventory.contains(&true) {
-            return;
+    pub fn new(tx: mpsc::SyncSender<Client>, status: Status) -> Self {
+        let mut session = Self {
+            downloads: Downloads::new(tx.clone()),
+            selected: Model::Medium as usize,
+            cpu: Cpu {
+                tx,
+                vulkan: false,
+                placement: None,
+                web: search::Web::default(),
+                generation: None,
+                loading: None,
+                turn: None,
+                stopping: false,
+                closing: false,
+                blocked: false,
+                complete: [false; 32],
+            },
+            note: "",
+            core: State::new(false),
+            loaded: None,
+            turns: Vec::new(),
+            background: false,
+            closed: false,
+            unloaded: false,
+        };
+        session.refresh(status);
+        session
+    }
+
+    pub fn refresh(&mut self, status: Status) {
+        self.downloads.refresh(status);
+        if !self.downloads.installed(self.selected)
+            && let Some(i) = (0..MODELS.len()).find(|&i| self.downloads.installed(i))
+        {
+            self.selected = i;
         }
-        self.files = inventory.map(|installed| {
-            if installed {
-                Install::Ready
-            } else {
-                Install::Empty
+    }
+
+    pub fn busy(&self) -> bool {
+        self.cpu.status().is_some()
+    }
+
+    pub fn status(&self) -> &'static str {
+        self.cpu.status().unwrap_or(if self.loaded.is_some() {
+            "Ready"
+        } else if self.unloaded {
+            "Unloaded after 2 minutes"
+        } else {
+            "No model loaded"
+        })
+    }
+
+    pub fn focus(&mut self, foreground: bool) {
+        if self.background == foreground {
+            self.background = !foreground;
+            self.cpu.background(self.background);
+        }
+    }
+
+    pub fn can_send(&self, draft: &str) -> bool {
+        !self.busy()
+            && !self.downloads.busy()
+            && self.downloads.installed(self.selected)
+            && self.turns.len() < 32
+            && draft.len() <= QUESTION
+            && !draft.trim().is_empty()
+    }
+
+    pub fn send(&mut self, draft: &mut String, now: Duration) -> bool {
+        if !self.can_send(draft) {
+            return false;
+        }
+        let prompt = std::mem::take(draft);
+        self.turns.push((prompt.clone(), String::new()));
+        self.apply(
+            Action::Send {
+                model: MODELS[self.selected],
+                prompt,
+            },
+            now,
+        );
+        true
+    }
+
+    pub fn stop(&mut self, now: Duration) {
+        if self.cpu.web.pending.is_some() {
+            self.cpu.cancel_search();
+        } else if self.busy() && !self.cpu.blocked {
+            if self.cpu.awaiting_load()
+                && let Some((_, answer)) = self.turns.last_mut()
+                && answer.is_empty()
+            {
+                answer.push_str(" [Stopped]");
             }
-        });
-        if self.cpu.is_some() {
-            return;
+            self.apply(Action::Stop, now);
         }
-        self.cpu = Some(Cpu {
-            demo_turns: self.turns.len(),
-            vulkan: false,
-            placement: None,
-            tx: tx.clone(),
-            web: search::Web::default(),
-            generation: None,
-            loading: None,
-            turn: None,
-            stopping: false,
-            closing: false,
-            blocked: false,
-            complete: [false; 32],
-        });
+    }
+
+    pub fn apply<'a>(&mut self, event: impl Into<Event<'a>>, now: Duration) {
+        let out = self.core.apply(now, event);
+        if let Some(text) = out.token
+            && let Some((_, answer)) = self.turns.last_mut()
+        {
+            self.cpu
+                .web
+                .answer
+                .as_mut()
+                .unwrap_or(answer)
+                .push_str(&text);
+        }
+        if let Some(cmd) = out.engine {
+            let loading = matches!(cmd, Command::Load { .. });
+            self.cpu.dispatch(cmd, &self.turns, &mut self.note);
+            if loading {
+                self.unloaded = false;
+                if self.background {
+                    self.cpu.background(true);
+                }
+            }
+        }
     }
 
     pub fn clear(&mut self) {
         self.turns.clear();
         self.note = "";
-        if let Some(cpu) = &mut self.cpu {
-            cpu.complete.fill(false);
-            cpu.demo_turns = 0;
-            cpu.web.sources.clear();
-            cpu.web.answer = None;
-        }
+        self.cpu.complete.fill(false);
+        self.cpu.web.sources.clear();
+        self.cpu.web.answer = None;
     }
+
     fn notice(&mut self, msg: Notice, now: Duration) {
-        let Some(cpu) = &mut self.cpu else { return };
+        let cpu = &mut self.cpu;
         let event = match msg {
             Notice::Search(serial, outcome) => {
                 self.searched(serial, outcome, now);
@@ -232,7 +335,7 @@ impl Session {
                 self.unloaded = true;
                 cpu.closing = true;
                 // Put the core into Closing without echoing a second shutdown.
-                local_llm_core::Action::Unload.into()
+                Action::Unload.into()
             }
             Notice::Exited(g, failed) if cpu.generation == Some(g) => {
                 self.loaded = None;
@@ -268,16 +371,13 @@ impl Session {
     }
 }
 
-pub fn connect(
-    shared: Arc<(Mutex<Session>, Condvar)>,
-    ctx: egui::Context,
-    start: Instant,
-) -> io::Result<mpsc::SyncSender<Client>> {
+pub fn connect(ctx: egui::Context, start: Instant) -> io::Result<Arc<Mutex<Session>>> {
     let (tx, rx) = mpsc::sync_channel(4);
     let Notice::Inventory(status) = wire::read(io::stdin().lock(), &mut [0; 1024])? else {
         return Err(io::ErrorKind::InvalidData.into());
     };
-    shared.0.lock().unwrap().inventory = Some(status);
+    let session = Arc::new(Mutex::new(Session::new(tx, status)));
+    let shared = session.clone();
     thread::spawn(move || {
         let mut buf = vec![0; wire::PROMPT + 4];
         let mut pipe = io::stdout().lock();
@@ -291,14 +391,14 @@ pub fn connect(
         let mut buf = vec![0; wire::CONTROL];
         let mut input = io::stdin().lock();
         while let Ok(report) = wire::read::<Notice>(&mut input, &mut buf) {
-            let mut s = shared.0.lock().unwrap();
+            let mut s = shared.lock().unwrap();
             if s.closed {
                 return;
             }
-            let buffered = matches!(report, Notice::Worker(_, Reply::Text(..)))
-                && s.cpu.as_ref().is_some_and(|cpu| cpu.web.answer.is_some());
+            let buffered =
+                matches!(report, Notice::Worker(_, Reply::Text(..))) && s.cpu.web.answer.is_some();
             match report {
-                Notice::Inventory(status) => s.inventory = Some(status),
+                Notice::Inventory(status) => s.refresh(status),
                 _ => s.notice(report, start.elapsed()),
             }
             let repaint = !s.background && !buffered;
@@ -309,14 +409,15 @@ pub fn connect(
         }
         std::process::exit(1);
     });
-    Ok(tx)
+    Ok(session)
 }
 
 #[test]
 fn failed_load_allows_retry_without_replaying_the_failed_turn() {
     let (tx, rx) = mpsc::sync_channel(1);
-    let mut session = Session::default();
-    session.attach(&tx, [true, false, false, false]);
+    let mut status = Status::default();
+    status.files[0] = local_llm_core::downloads::Local::Present;
+    let mut session = Session::new(tx, status);
     let now = Duration::ZERO;
     let receive = || {
         let Client::Cpu(req) = rx.try_recv().unwrap() else {
@@ -325,7 +426,7 @@ fn failed_load_allows_retry_without_replaying_the_failed_turn() {
         req
     };
     let load = |session: &mut Session, text: &str| {
-        assert!(session.send(0, &mut text.to_owned(), now));
+        assert!(session.send(&mut text.to_owned(), now));
         let Command::Load { generation, .. } = receive().command else {
             panic!("expected a new load");
         };
@@ -337,7 +438,7 @@ fn failed_load_allows_retry_without_replaying_the_failed_turn() {
     assert!(!session.busy() && session.loaded.is_none());
     assert!(!session.note.is_empty());
 
-    session.cpu.as_mut().unwrap().vulkan = true;
+    session.cpu.vulkan = true;
     let retry = load(&mut session, "retry");
     assert_ne!(first, retry);
     session.notice(
@@ -364,16 +465,20 @@ fn failed_load_allows_retry_without_replaying_the_failed_turn() {
     session.notice(Notice::Exited(retry, true), now);
     assert!(!session.busy() && session.loaded.is_none());
     assert_eq!(session.turns[1].1, "partial");
-    assert!(!session.cpu.as_ref().unwrap().vulkan);
+    assert!(!session.cpu.vulkan);
     assert!(rx.try_recv().is_err());
 }
 
 #[test]
 fn background_recovery_and_switches_keep_only_complete_turns() {
-    use crate::demo::MODELS;
     let (tx, rx) = mpsc::sync_channel(4);
-    let mut s = Session::default();
-    s.attach(&tx, [true; 4]);
+    let mut s = Session::new(
+        tx,
+        Status {
+            files: [local_llm_core::downloads::Local::Verified; 4],
+            ..Status::default()
+        },
+    );
     let receive = || {
         let Client::Cpu(req) = rx.try_recv().unwrap() else {
             panic!("expected command")
@@ -383,7 +488,8 @@ fn background_recovery_and_switches_keep_only_complete_turns() {
     let mut now = Duration::ZERO;
     let mut prior = None;
     for (index, model) in MODELS.into_iter().enumerate() {
-        assert!(s.send(index, &mut "question".into(), now));
+        s.selected = index;
+        assert!(s.send(&mut "question".into(), now));
         if let Some(old) = prior {
             assert_eq!(receive().command, Command::Shutdown(old));
             assert!(rx.try_recv().is_err());
@@ -413,10 +519,9 @@ fn background_recovery_and_switches_keep_only_complete_turns() {
         let Command::Run { turn, .. } = req.command else {
             panic!("run")
         };
-        s.focus(false, now);
+        s.focus(false);
         assert!(matches!(rx.try_recv(), Ok(Client::Background(g, true)) if g == generation));
         now += Duration::from_secs(180);
-        s.tick(now);
         assert!(rx.try_recv().is_err());
         let done = now;
         s.notice(
@@ -427,27 +532,26 @@ fn background_recovery_and_switches_keep_only_complete_turns() {
             Notice::Worker(generation, Reply::Done(turn, Finish::Complete)),
             done,
         );
-        assert!(s.deadline().is_none());
         if index % 2 == 0 {
             now += Duration::from_secs(120);
             s.notice(Notice::IdleExpired(generation), now);
-            s.focus(true, now);
+            s.focus(true);
             assert!(s.busy());
             s.notice(Notice::Exited(generation, false), now);
             assert!(s.unloaded && s.loaded.is_none() && rx.try_recv().is_err());
             prior = None;
         } else {
-            s.focus(true, done);
+            s.focus(true);
             assert!(matches!(rx.try_recv(), Ok(Client::Background(g, false)) if g == generation));
             prior = Some(generation);
         }
     }
-    s.apply(local_llm_core::Action::Unload, now);
+    s.apply(Action::Unload, now);
     let Command::Shutdown(id) = receive().command else {
         panic!("shutdown")
     };
     s.notice(Notice::ExitUnconfirmed(id), now);
-    assert!(s.blocked() && !s.send(0, &mut "new".into(), now));
+    assert!(s.cpu.blocked && !s.send(&mut "new".into(), now));
     assert_eq!(s.turns.len(), 4);
     assert!(rx.try_recv().is_err());
 }

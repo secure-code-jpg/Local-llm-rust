@@ -1,21 +1,34 @@
 //! Model management uses the same bounded UI writer as CPU commands.
-use crate::demo::{MODELS, NAMES};
 use eframe::egui::{Button, Ui};
 use local_llm_core::{
     cpu::Client,
-    downloads::{Local, Problem, Request, Status},
+    downloads::{Local, MODELS, Problem, Request, Status},
 };
 use std::sync::mpsc::SyncSender;
 
-#[derive(Default)]
+pub const NAMES: [&str; 4] = ["Fast", "Search", "Medium", "Large"];
+
 pub struct Downloads {
-    pub tx: Option<SyncSender<Client>>,
+    tx: SyncSender<Client>,
     pub status: Status,
     pending: bool,
     confirm_delete: Option<usize>,
 }
 
 impl Downloads {
+    pub fn new(tx: SyncSender<Client>) -> Self {
+        Self {
+            tx,
+            status: Status::default(),
+            pending: false,
+            confirm_delete: None,
+        }
+    }
+
+    pub fn installed(&self, i: usize) -> bool {
+        matches!(self.status.files[i], Local::Present | Local::Verified)
+    }
+
     pub fn refresh(&mut self, value: Status) {
         if self.status.revision != value.revision {
             self.pending = false;
@@ -36,9 +49,7 @@ impl Downloads {
         if !matches!(action, Request::Lock(_)) {
             self.pending = true;
         }
-        if let Some(tx) = &self.tx
-            && tx.try_send(Client::Models(action)).is_err()
-        {
+        if self.tx.try_send(Client::Models(action)).is_err() {
             std::process::exit(1);
         }
     }
