@@ -5,7 +5,6 @@ use std::{env, ffi::OsStr, path::Path, process::ExitCode};
 
 use eframe::egui;
 
-mod demo;
 mod downloads;
 mod live;
 mod welcome;

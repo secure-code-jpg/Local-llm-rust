@@ -97,11 +97,11 @@ The offline UI holds the question and editable query separately. **Search once**
 
 The UI builds the source table independently of generated text. Only the current question and byte-budgeted excerpts enter the offline generation request. The UI buffers this answer until it can check split citation IDs without redrawing per token. Excerpts are dropped after building the prompt. Search turns stay visible and are omitted from later inference history.
 
-## Preview and transfer control
+## Session and transfer control
 
-With an empty store the isolated UI starts a synthetic session. It drives the core state machine directly with mock worker events. A single thread waits on a condition variable for the earliest simulated transfer, token or idle deadline. The logic hook relays focus even when paint is skipped. Returning to the window rechecks the deadline before cancelling it. Each session is bounded to 32 turns and each draft to 4,096 UTF-8 bytes at send time. No token backlog is retained outside the conversation.
+The UI reads the supervisor’s initial model inventory before showing the window. Only present or verified files enable chat. With no installed model, Chat preserves the draft and offers to open Models. No transfer starts automatically. The supervisor owns idle deadlines and the UI relays focus even when paint is skipped. Each session is bounded to 32 turns and each draft to 4,096 UTF-8 bytes at send time.
 
-Settings are session-only. Try demo and Ctrl+D still use the simulator. Download, Resume, Restart and Delete file use separate supervisor actions. Endpoint edits are local. Leaving the review discards the editable query. The speaker and prompt never appear in the window title. When a catalog file is installed, local inference takes over. Earlier simulated replies stay labeled and are excluded from model context. The demo uses elapsed monotonic time and does not promise to include time suspended.
+Settings are session-only. Download, Resume, Restart and Delete file use separate supervisor actions. Endpoint edits are local. Leaving the review discards the editable query. The speaker and prompt never appear in the window title.
 
 The UI pipes carry distinct inference and model management messages. Download requests and snapshots are limited to 1 KiB. The UI drains progress independently of rendering. The supervisor consumes one approval and binds the job ID to a new set of pipes. The helper receives a catalog enum and offset on stdin. Stdout carries only bytes. The supervisor maps stderr to a separate typed validator pipe and never logs its contents. An eight-entry channel carries controls and progress, while model bytes go directly to the disk thread. Cancellation signals only the portal-tracked transfer and waits for its exit. A successful exit and a verified staging file are both required for publication.
 
@@ -109,7 +109,7 @@ The UI pipes carry distinct inference and model management messages. Download re
 
 - **Chat** — model picker, clear local/search state, message list, editable draft, Send, Stop, Unload now, New and Delete chat. Show loading, streaming, background unload and failure states. Keep scroll position when reading older messages. Enter sends and Shift+Enter inserts a newline. Show tokens/s and actual backend only when known.
 - **Models** — four cards with publisher, quantizer, size, purpose, local state and Download, Cancel, Resume, Load, Unload or Delete as appropriate. Confirm deletion and show verification separately from transfer. Never show a partial as installed.
-- **Settings** — context and output bounds, temperature, CPU threads, automatic GPU fit or CPU, thinking where supported, local history preference, network lock and SearXNG endpoint. Show the background rule and active restrictions. Resetting settings cannot start a transfer.
+- **Settings** — Intel Vulkan opt-in, network lock and SearXNG endpoint. Model presets control generation limits and chat stays in memory. Show the background rule and active restrictions.
 - Keep a visible destination and cancel action during each transfer. Show “Local only” when locked. Render citations from a trusted source table as selectable URL text. No remote previews or automatic browser launches. Keep errors actionable without logging private material.
 
 Store models under `$XDG_DATA_HOME/models`, optional local transcripts under `$XDG_DATA_HOME/chats` and preferences under `$XDG_CONFIG_HOME` in the supervisor. Default to session-only chat, with explicit opt-in for saving. Use generated IDs, owner-only permissions, bounded versioned files and atomic replacement. Never persist KV caches, signed URLs, approved jobs or chain-of-thought. A new chat clears inference context. History and model deletion are separate actions.
@@ -132,7 +132,7 @@ The supervisor sends a four-entry inventory without hashing on startup. For an i
 
 Each worker opens the read-only bind at the fixed catalog location, compares the supervisor's inode, device, length and timestamps and gives llama.cpp the open descriptor via procfs. The supervisor rechecks its handoff before relaying readiness. The worker evaluates at most 256 tokens per batch and uses a native atomic abort callback. The inference thread alone owns the model, context, batch and sampler.
 
-A request carries at most 32 KiB of previous complete visible turns. The tokenizer fits the newest pairs after reserving the full response allowance. A 64 KiB answer ceiling applies in addition to the preset token limit. Partial, failed and stopped turns stay out of future requests. The Step 04 sleeper handles only the simulator.
+A request carries at most 32 KiB of previous complete visible turns. The tokenizer fits the newest pairs after reserving the full response allowance. A 64 KiB answer ceiling applies in addition to the preset token limit. Partial, failed and stopped turns stay out of future requests.
 
 ## Step 09 worker lifetime
 

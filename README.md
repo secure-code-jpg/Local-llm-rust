@@ -14,22 +14,23 @@ flatpak install --user --bundle dist/LocalLlm.flatpak
 flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm
 ```
 
-Try the demo offline. To request a model download, quit and launch normally. See [upgrades and data removal](docs/BUILD.md#upgrade-and-removal) before uninstalling.
+If you already have a model installed, you can chat offline. To download your first model, close the offline window and launch normally. See [upgrades and data removal](docs/BUILD.md#upgrade-and-removal) before uninstalling.
 
 ## Download a model
+
+```sh
+flatpak run --user io.github.secure_code_jpg.LocalLlm
+```
 
 Open Models with **Ctrl+2** and check the size before clicking **Download**. Cancel from any tab or enable **Lock offline** in Settings. Use **Resume** for an eligible partial file or **Restart** to request the whole file again. A transfer never resumes automatically. **Delete file** requires confirmation.
 
 The supervisor checks length and SHA-256 before publication. After restarting, **On disk** indicates presence only. The supervisor verifies the file before loading. Unload the current model before downloading or deleting files.
 
-## Try the offline demo with an empty store
+## Keyboard controls
 
-1. Press **Ctrl+2** for Models, then **Ctrl+D** or **Try demo** to simulate a transfer without network or disk access to model files.
-2. Press **Ctrl+1** to focus the chat draft. Enter sends, Shift+Enter inserts a newline and Esc stops a reply. Use Tab and Space to reach and activate controls.
-3. Open Settings with **Ctrl+3**. Locking offline cancels active transfers. Editing the search endpoint never contacts a server.
-4. Leave a ready model unfocused for two minutes. Check that it stays unloaded when you return and your draft is intact.
-
-Run the installed preview offline with `flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm`. This disables real downloads and web search. If isolation is unavailable, startup fails.
+- **Ctrl+1** opens Chat and focuses the draft. With a model installed, Enter sends, Shift+Enter adds a line and Esc stops a reply.
+- **Ctrl+2** opens Models. If the selected model is missing or partially downloaded, Chat keeps your draft until you choose an installed model and send it.
+- **Ctrl+3** opens Settings. Locking offline cancels active transfers. Editing the search endpoint never contacts a server.
 
 ## Intel integrated graphics
 
@@ -80,7 +81,7 @@ One model in memory at a time. Sizes are rounded disk downloads, not memory requ
 
 Flatpak grants network access for the app as a whole. The supervisor seals its socket access before launching the offline UI. A fresh transfer sandbox gets one approved model and offset or one reviewed search query and endpoint. It has no access to app files. No analytics, remote inference, background updates or listening server.
 
-The demo and installed file list remain available offline. [SearXNG setup and offline controls](docs/NETWORK.md) · [Security boundaries and reporting](SECURITY.md)
+You can view installed files and chat with downloaded models offline. [SearXNG setup and offline controls](docs/NETWORK.md) · [Security boundaries and reporting](SECURITY.md)
 
 ## Building the project
 

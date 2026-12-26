@@ -1,6 +1,14 @@
 # Progress
 
-**4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Empty stores still use the Step 04 demo. Keyboard and idle behavior on Sway still need confirmation.
+**4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Chat requires an installed model. Keyboard and idle behavior on Sway still need confirmation.
+
+## Step 04 · Model selection · 2026-12-26
+
+- **In progress.** Removed simulated downloads, replies, preview settings and their timer thread. The supervisor inventory now drives Chat and Models from the first frame. An unavailable model leaves the draft intact.
+- **Checked.** Seven UI tests and strict UI Clippy passed. The keyboard test checks an empty store, a partial download, loading an installed model and stopping the load. No new dependencies or permissions.
+- **Next.** Verify tab navigation across Sway workspaces with `packaging/focus.sh`. Check idle unload separately with an installed model.
+
+## Implementation status
 
 | ID | Work | State | Evidence needed to close |
 | --- | --- | --- | --- |

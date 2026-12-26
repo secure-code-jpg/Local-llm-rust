@@ -9,7 +9,7 @@ Start with [agent instructions](AGENTS.md). Track results in [progress](PROGRESS
 | 01 | Flatpak skeleton | Medium | — | B1 |
 | 02 | Isolation proof with dummy processes | Extra high | 01 | S1–S4 |
 | 03 | Typed messages, lifecycle and timer | High | 01 | L1–L3 |
-| 04 | Chat, Models, Settings with fake engine | Medium | 02, 03 | U1, L4 |
+| 04 | Chat, Models and Settings | Medium | 02, 03 | U1, L4 |
 | 05 | Reviewed catalog and local storage | High | 01 | M1–M3 |
 | 06 | Explicit downloads | Extra high | 02–05 | N1–N4 |
 | 07 | Local CPU inference | High | 02–05 | I1–I3 |
@@ -45,7 +45,7 @@ Start with [agent instructions](AGENTS.md). Track results in [progress](PROGRESS
 
 - Build the three views described in [the UI contract](docs/ARCHITECTURE.md#ui-contract). Exercise empty, loading, streaming, offline, failure and retry states with synthetic data. Add keyboard navigation, selection, visible focus, wrapping, scrolling and Stop.
 - Relay real focus changes even if repaint stops. A hidden renderer must never stall the timer or fill a queue. Show a clear explanation of the two-minute fallback.
-- **Exit** when a user can complete the mock flow with the keyboard, see resource and connectivity status, minimize and return without an automatic load.
+- **Exit** when a user can navigate all three tabs with the keyboard, see resource and connectivity status, minimize and return without an automatic load.
 
 ## 05 · Own files and model identity
 
