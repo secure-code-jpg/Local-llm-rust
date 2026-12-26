@@ -25,10 +25,15 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
-      - name: Check out the sources
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          - name: Upload Flatpak bundle
+        uses: actions/upload-artifact@v4
         with:
-          persist-credentials: false
+          name: LocalLlm-flatpak
+          path: |
+            dist/LocalLlm.flatpak
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Install build and headless Wayland tools
         run: |
