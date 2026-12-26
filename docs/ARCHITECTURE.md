@@ -118,6 +118,8 @@ Store models under `$XDG_DATA_HOME/models`, optional local transcripts under `$X
 
 The supervisor calls `Store::open` after sealing and uses its single-writer locks. It exclusively locks both existing Flatpak XDG roots. Avoid reopening the data directory for a second lock in the same process. Use `Store::parts` to keep chat operations independent of a model handoff.
 
+Both the supervisor and inference workers use `openat2` with `RESOLVE_NO_SYMLINKS`. If a path under `/home` fails with `ELOOP`, they check whether the top-level link contains exactly `var/home` or `/var/home`. Only then do they retry once under the fixed directory `/var/home` with the same restrictions. Links in the user directory, app storage or model path still fail.
+
 - `$XDG_CONFIG_HOME/private-v1/settings.json` stores the selection and opt-in flag. Missing settings select Medium with saving off. Invalid or unsupported records block history access and preference changes until explicit reset. Disabling saving leaves earlier records intact. Deletion is separate.
 - `$XDG_DATA_HOME/chats/<random-id>.json` holds version 1 completed user and visible answer pairs. The supervisor must omit private reasoning, tool state and credentials. Limits are 64 chats, 128 turns and 256 KiB of text per chat, with a 2 MiB encoded ceiling. Exceeding a bound returns an error without evicting another chat.
 - `$XDG_DATA_HOME/models/<catalog-filename>` holds complete artifacts only. A single 64 KiB buffer streams the size and SHA-256 checks. Run blocking storage work away from the timer and IPC event loop. For a cancelled transfer the source must return an error. A separate `.part` file can be resumed only with its matching catalog digest and validator fingerprint.
