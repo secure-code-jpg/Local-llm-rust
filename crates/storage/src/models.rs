@@ -1,5 +1,9 @@
 mod download;
-use crate::{ModelId, artifact, files::Dir, index};
+use crate::{
+    ModelId, artifact,
+    files::{self, Dir},
+    index,
+};
 pub use download::Staged;
 use local_llm_core::{
     Id,
@@ -222,13 +226,10 @@ impl Binding {
             .ok_or(ErrorKind::NotFound)?
             .join(".var/app/io.github.secure_code_jpg.LocalLlm/data/models")
             .join(artifact(self.model).filename);
-        let file = File::from(fs::openat2(
-            fs::CWD,
-            path,
+        let file = files::open_storage(
+            &path,
             OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
-            fs::Mode::empty(),
-            fs::ResolveFlags::NO_SYMLINKS,
-        )?);
+        )?;
         let stamp = Stamp {
             device: self.device,
             inode: self.inode,

@@ -17,17 +17,40 @@ const DIRECTORY: OFlags = OFlags::DIRECTORY
     .union(OFlags::CLOEXEC)
     .union(OFlags::NOFOLLOW);
 
-pub(super) fn root(path: &Path) -> io::Result<File> {
+// Flatpak can reproduce the host's /home -> var/home link. Inspect only
+// this fixed link. One extra byte rules out a truncated, longer target.
+fn home_is_var_home() -> bool {
+    let mut target = [0; b"/var/home".len() + 1];
+    fs::readlinkat_raw(fs::CWD, c"/home", &mut target[..])
+        .is_ok_and(|len| matches!(&target[..len], b"var/home" | b"/var/home"))
+}
+
+pub(super) fn open_storage(path: &Path, flags: OFlags) -> io::Result<File> {
     if !path.is_absolute() || path.components().any(|c| c == Component::ParentDir) {
         return Err(ErrorKind::InvalidInput.into());
     }
-    let file = File::from(fs::openat2(
-        fs::CWD,
-        path,
-        DIRECTORY,
-        Mode::empty(),
-        ResolveFlags::NO_SYMLINKS,
-    )?);
+    let open = |path: &Path| {
+        fs::openat2(
+            fs::CWD,
+            path,
+            flags,
+            Mode::empty(),
+            ResolveFlags::NO_SYMLINKS,
+        )
+    };
+    let result = open(path);
+    if matches!(result, Err(Errno::LOOP))
+        && let Ok(suffix) = path.strip_prefix("/home")
+        && home_is_var_home()
+    {
+        // Retry with a fixed prefix. Neither open follows any symlinks.
+        return Ok(open(&Path::new("/var/home").join(suffix))?.into());
+    }
+    Ok(result?.into())
+}
+
+pub(super) fn root(path: &Path) -> io::Result<File> {
+    let file = open_storage(path, DIRECTORY)?;
     let meta = file.metadata()?;
     if meta.uid() != geteuid().as_raw() || meta.mode() & 0o022 != 0 {
         return Err(ErrorKind::PermissionDenied.into());

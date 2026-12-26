@@ -8,7 +8,7 @@
 | 02 | Isolation | Verified | [Installed supervisor and synthetic worker checks](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181758792) |
 | 03 | State machine | Verified | [L1–L3](crates/core/tests/lifecycle.rs) and [frame tests](crates/core/tests/wire.rs) |
 | 04 | UI | In progress | Mock flow passed in egui. Sway workspace test remains unverified. |
-| 05 | Catalog and storage | In progress | M1–M3 and the Fast handoff passed. Check rejection of a substituted bind and exit before deletion. |
+| 05 | Catalog and storage | In progress | M1–M3 and the Fast handoff passed on the original layout. Repeat the installed handoff with linked home directories and check exit before deletion. |
 | 06 | Downloads | In progress | Fast digest confirmed independently. Verify installed transfer, cancellation and offline restart. |
 | 07 | CPU | Verified | [Installed Fast, Stop and unload](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50301054248) and [UI retry test](crates/ui/src/live.rs) |
 | 08 | Vulkan | Implemented | [Flatpak CI](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50657253396) passed. Hardware validation is Step 10. |
@@ -18,6 +18,12 @@
 | 12 | Security and performance | In progress | [PR #10](https://github.com/secure-code-jpg/Local-llm-rust/pull/10) covers Fast and headless checks. Finish installed transfers, other models, desktop and matched CPU measurements. |
 | 13 | Packaging | In progress | [B1–B3](docs/TESTING.md#candidate-checks) on the installed candidate and a clean rebuild |
 | 14 | Full Step 12 review with GPU | Pending | Repeat the [full review](docs/TESTING.md#full-system-review) on physical Intel graphics, compare CPU, then verify R1 |
+
+## Step 05 · Linked home directories · 2026-12-26
+
+- **In progress.** Fixed startup and worker access to a verified model on systems where Flatpak recreates the system link from `/home` to `/var/home`. The common path still uses one open. No new grants or dependencies.
+- **Checked.** All seven storage tests and strict storage Clippy passed. A disposable Bubblewrap fixture reproduced `ELOOP` in both paths before the fix. Afterward, direct homes and both spellings of the system link worked. The probe rejected other link targets, nested links, a second writer, a writable model mount and an incorrect inode.
+- **Next.** Launch the rebuilt Flatpak on a linked-home system without environment overrides. Load an installed Fast model offline, send a synthetic prompt and confirm unload. The local fixture exercised binding checks without running inference.
 
 ## Step 13 · 2026-12-21
 
