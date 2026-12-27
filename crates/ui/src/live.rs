@@ -163,8 +163,8 @@ impl Session {
             selected: Model::Medium as usize,
             cpu: Cpu {
                 tx,
-                vulkan: false,
-                requested_vulkan: false,
+                vulkan: true,
+                requested_vulkan: true,
                 placement: None,
                 web: search::Web::default(),
                 generation: None,
@@ -619,13 +619,13 @@ fn acceleration_change_waits_for_idle_and_confirmed_exit() {
     s.apply(Action::Load(Model::Large), now);
     let Client::Cpu(Request {
         command: Command::Load { generation, .. },
-        vulkan: false,
+        vulkan: true,
         ..
     }) = rx.try_recv().unwrap()
     else {
         panic!()
     };
-    s.cpu.vulkan = true;
+    s.cpu.vulkan = false;
     s.reload(now);
     assert!(rx.try_recv().is_err());
     s.notice(
@@ -647,7 +647,7 @@ fn acceleration_change_waits_for_idle_and_confirmed_exit() {
     assert!(rx.try_recv().is_err());
     s.notice(Notice::Exited(generation, None), now);
     assert!(
-        matches!(rx.try_recv(), Ok(Client::Cpu(Request {command:Command::Load {generation:g, model:Model::Large},vulkan:true,..})) if g!=generation)
+        matches!(rx.try_recv(), Ok(Client::Cpu(Request {command:Command::Load {generation:g, model:Model::Large},vulkan:false,..})) if g!=generation)
     );
     assert_eq!(s.turns[0].1, "reply");
 }

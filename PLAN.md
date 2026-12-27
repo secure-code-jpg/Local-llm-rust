@@ -79,14 +79,14 @@ Start with [agent instructions](AGENTS.md). Track results in [progress](PROGRESS
 ## 10 · Validate Intel hardware on Wayland
 
 - Run the [Intel hardware checks](docs/TESTING.md#intel-hardware-checks) on the owner’s machine with the installed Flatpak, networking revoked and a verified Fast model. Compare identical CPU and Vulkan workloads. Confirm actual GPU activity, layer placement and responsive Stop.
-- Exercise memory pressure, unsupported operations, device loss and fallback. Measure peak shared memory, idle use and recovery after unloading. Keep CPU as the default until the measurements favor Vulkan.
+- Exercise memory pressure, unsupported operations, device loss and fallback. Measure peak shared memory, idle use and recovery after unloading. Use the requested Intel Vulkan preference by default with automatic CPU fallback. Report hardware measurements separately.
 - **Exit** when G1–G3 and P1–P3 have sanitized results, GPU work is observed and a constrained run recovers without overlapping workers, unbounded retries or lost chat.
 
 ## 11 · Add search without giving the model network access
 
-- Implement [SearXNG setup](docs/NETWORK.md#searxng-setup), endpoint validation, local query drafting, explicit approval and a single POST. Support cancellation, invalid JSON, 403, 429, timeout, empty results and missing network access.
+- Implement [SearXNG setup](docs/NETWORK.md#searxng-setup), endpoint validation, local query drafting, explicit approval and one bounded search job for the displayed provider selection. Support cancellation, invalid JSON, 403, 429, timeout, empty results and missing network access.
 - Return bounded excerpts to Lucy with source IDs. Build the source list from the response in trusted code. No page follow-up, arbitrary tools, retry loop, provider fallback or background probing.
-- **Exit** when a capture from a controlled endpoint contains only the approved query and fixed parameters, and hostile results cannot trigger a second request.
+- **Exit** when a capture from a controlled endpoint contains only the approved query and fixed parameters, and hostile results cannot trigger follow-up requests.
 
 ## 12 · Review the whole system on CPU
 

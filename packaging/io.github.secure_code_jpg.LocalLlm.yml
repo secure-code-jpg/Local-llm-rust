@@ -20,8 +20,13 @@ modules:
         CARGO_NET_OFFLINE: 'true'
     build-commands:
       - rustc --version
+      - python3 -ISB -c "import sys; assert sys.version_info[:2] == (3, 14)"
+      - install -d /app/lib
+      - cp -r native/searxng /app/lib/searxng
+      - install -Dm644 native/searxng/SearXNG-AGPL-3.0 /app/share/licenses/local-llm/SearXNG-AGPL-3.0
       - sh native.sh
       - cargo build --frozen --release --workspace --exclude bindings
+      - cargo test --frozen --release -p transfer -- --ignored --exact search::bundled::offline_engines
       - install -Dm755 target/release/local-llm-cpu /app/bin/local-llm-cpu
       - install -Dm755 target/release/local-llm-vulkan /app/bin/local-llm-vulkan
       - install -Dm644 native/shaderc/LICENSE /app/share/licenses/local-llm/shaderc
@@ -47,6 +52,9 @@ modules:
       - type: file
         path: ../native/bindings.rs
         dest: native
+      - type: dir
+        path: ../native/searxng
+        dest: native/searxng
       - type: dir
         path: ../native/llama
         dest: native/llama

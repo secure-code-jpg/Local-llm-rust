@@ -4,7 +4,7 @@ use local_llm_core::{
     Action, Command, Event, Model, State, Worker,
     cpu::{Client, Finish, Notice, Reply, Request, send},
     downloads::{Local, Request as ModelRequest},
-    search::{LOCAL, Spec},
+    search::{BUNDLED, LOCAL, Spec},
     wire,
 };
 use std::{
@@ -27,6 +27,9 @@ fn main() -> io::Result<()> {
     };
     assert!(status.permitted && status.files == [Local::Absent; 4]);
     for model in [Model::Search, Model::Large] {
+        if model == Model::Large && option_env!("MODEL_FIXTURE") != Some("true") {
+            break;
+        }
         let download = Instant::now();
         write(Client::Models(ModelRequest::Download {
             revision: status.revision,
@@ -96,6 +99,31 @@ fn main() -> io::Result<()> {
                 _ => return Err(io::Error::other("missing result")),
             }
             eprintln!("Lucy received one local search result");
+            if option_env!("SEARCH_FIXTURE") == Some("true") {
+                let started = Instant::now();
+                write(Client::Search(
+                    generation,
+                    2,
+                    Spec {
+                        endpoint: BUNDLED.into(),
+                        query: "rust programming language".into(),
+                    },
+                ))?;
+                match read()? {
+                    Notice::Search(2, Ok(hits)) if !hits.is_empty() => {
+                        eprintln!(
+                            "Lucy received {} bundled results in {} ms",
+                            hits.len(),
+                            started.elapsed().as_millis()
+                        );
+                    }
+                    Notice::Search(2, Err(reason)) => {
+                        eprintln!("Checked Search bundled request failed {reason:?}");
+                        return Err(io::Error::other("bundled search failed"));
+                    }
+                    _ => return Err(io::Error::other("missing bundled results")),
+                }
+            }
         }
         let Some(command) = state
             .apply(

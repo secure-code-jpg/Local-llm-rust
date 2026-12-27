@@ -181,7 +181,7 @@ def check_payload(files):
     # Compare against a freshly built manifest, without trusting paths from it.
     expected = Path("dist/LocalLlm.payload.sha256").read_text().splitlines()
     actual = []
-    for name in ("bin", "share/licenses/local-llm", "share/icons", "share/applications", "share/metainfo"):
+    for name in ("bin", "lib/searxng", "share/licenses/local-llm", "share/icons", "share/applications", "share/metainfo"):
         for path in (files / name).rglob("*"):
             if path.is_file() and not path.is_symlink():
                 with path.open("rb") as stream:
@@ -203,7 +203,7 @@ def main():
     check_payload(share.parent)
     licenses = share / "licenses/local-llm"
     for asset in (
-        *(licenses / name for name in ("LICENSE", "THIRD-PARTY.txt", "llama.cpp-MIT", "shaderc",
+        *(licenses / name for name in ("LICENSE", "THIRD-PARTY.txt", "llama.cpp-MIT", "shaderc", "SearXNG-AGPL-3.0",
                                        "glslang", "spirv-tools", "spirv-headers")),
         share / "applications" / f"{APP}.desktop",
         share / "metainfo" / f"{APP}.metainfo.xml",
@@ -222,6 +222,8 @@ def main():
         raise RuntimeError("Unexpected release executables")
     for binary in binaries.iterdir():
         deps = subprocess.check_output(["readelf", "-d", binary], timeout=10)
+        if (b"libpython3.14.so" in deps) != (binary.name == "local-llm-transfer"):
+            raise RuntimeError("Unexpected SearXNG interpreter linkage")
         if (b"libvulkan.so" in deps) != (binary.name == "local-llm-vulkan"):
             raise RuntimeError("Unexpected Vulkan linkage")
     for worker in workers:

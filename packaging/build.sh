@@ -33,7 +33,7 @@ build_candidate() {
         "$tmp/app" "packaging/$id.yml"
     (
         cd "$tmp/app/files"
-        find bin share/licenses/local-llm share/icons share/applications share/metainfo \
+        find bin lib/searxng share/licenses/local-llm share/icons share/applications share/metainfo \
             -type f -print > ../../paths
         LC_ALL=C sort -o ../../paths ../../paths
         while IFS= read -r path; do sha256sum "$path"; done < ../../paths

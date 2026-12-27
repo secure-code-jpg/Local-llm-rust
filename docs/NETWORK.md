@@ -7,7 +7,7 @@ The default is no traffic. No analytics, crash uploads, connectivity probes, aut
 | User action | Helper receives | Permitted traffic | End of grant |
 | --- | --- | --- | --- |
 | Download or Resume on one model | Catalog ID and approved offset on job-specific pipes | One HTTPS artifact transfer and validated delivery redirects | Last byte, failure, timeout or cancellation |
-| Confirm Web search in a Lucy turn | Exact displayed query, selected endpoint and request ID | One POST to its exact `/search` endpoint | Bounded response, failure, timeout or cancellation |
+| Confirm Web search in a Lucy turn | Exact displayed query, selected endpoint and request ID | Two fixed HTTPS GETs for built-in search or one POST to the selected external endpoint | Bounded response, failure, timeout or cancellation |
 
 DNS and TLS are allowed solely as needed for that active job. No network job is created on model text alone. A grant is a one-use entry in supervisor memory bound to kind, ID, payload, destination and the current policy generation. Consume the core approval before spawning. Recheck revocation after the portal returns and before sending the job. Revoke it when editing, switching relevant turns, cancelling, locking offline or closing. Do not queue a future network operation. Never persist grants. Only one helper may exist at a time.
 
@@ -15,7 +15,9 @@ Use the [isolated transfer profile](../SECURITY.md). No portal or app data acces
 
 ## SearXNG setup
 
-Include **Settings → Web search → SearXNG endpoint**. Search starts disabled. Provide a local preset of `http://127.0.0.1:8888/search`, explicitly selected by the user, and an editable HTTPS alternative. The local preset requires a separately running SearXNG instance. Do not bundle, start, auto-discover or probe a server. Never silently switch to a public provider.
+**Built-in SearXNG** is the default in **Settings → Web search**. It starts only for an approved search and does not listen on a port. One approval allows one request each to the two displayed HTTPS endpoints. Both receive the search terms and see the client IP address. Terms may appear in provider request logs. Bing receives `q` and `adlt=moderate` at `https://www.bing.com/search`. Mwmbl receives `s` at `https://api.mwmbl.org/api/v1/search/`. The requests run concurrently with a 9-second individual timeout. After the transfer process disables networking, SearXNG runs both engine parsers and combines available results with its ResultContainer. There are no additional requests if a provider is unavailable.
+
+**Optional external server.** Select `http://127.0.0.1:8888/search` for a separately running local instance or supply a trusted HTTPS endpoint. Only that server receives the form POST from the app. The selection lasts for the session.
 
 For a local deployment, bind the service to loopback only. The official [container example](https://docs.searxng.org/admin/installation-docker.html) uses port 8888. Narrow its host mapping to `127.0.0.1:8888:8080` if applicable. Merge the following into the server's existing `settings.yml` under its single `search` key and restart the service.
 
@@ -35,12 +37,12 @@ To check an existing local service without submitting a search, run `curl -q --n
 ### Search flow
 
 1. The user selects Lucy and Web search for this turn. Local chat remains the default for every new turn. If Lucy is absent, offer navigation to Models. Never download it from a chat action.
-2. The local draft copies only the current question when it already meets the query policy. Otherwise the user enters search words. No inference pass is needed for drafting. Search questions are capped at 2,048 UTF-8 bytes to reserve space for evidence. Exclude prior chat, private prompts, local paths, settings, identifiers and hidden model state. Show the exact final query and canonical endpoint together. Warn that the provider sees it. Cancel means no DNS and no POST.
+2. The local draft copies only the current question when it already meets the query policy. Otherwise the user enters search words. No inference pass is needed for drafting. Search questions are capped at 2,048 UTF-8 bytes to reserve space for evidence. Exclude prior chat, private prompts, local paths, settings, identifiers and hidden model state. Show the exact final query and all selected destinations together. Warn that the provider sees it. Cancelling before approval means no DNS or requests.
 3. Only an explicit **Search once** click grants access. Reject empty input, controls and queries over 512 UTF-8 bytes. Allow letters, numbers, ordinary spaces and the punctuation `? , ' - + &` only. This excludes SearXNG engine overrides, external bangs and URL-fetch syntax. Confirm the edited query again if either it or the endpoint changes. Do not silently rewrite after approval.
-4. Send form-encoded `q` and `format=json` only. Use a real form encoder. Disable redirects, proxy inheritance, cookies, authorization, referrers, compression and retry. Set a 5-second connection limit and 15-second overall deadline. Cap received data at 512 KiB including a streaming check when the length is unknown.
-5. Accept only successful JSON results. Select at most five distinct safe HTTP(S) source URLs (1,024 bytes each), plain-text titles (128 bytes) and snippets (384 bytes). Strip markup and control characters, discard malformed entries and never request result URLs, thumbnails or favicons. Never render source HTML. Cap the combined snippets to the available prompt budget.
+4. Use the fixed built-in parameters above or send form-encoded `q` and `format=json` to an external server. Use the URL library for both. Disable redirects, proxy inheritance, cookies, authorization, referrers, compression and retry. Set a 5-second connection limit and 15-second overall deadline. Cap each response at 512 KiB including a streaming check when the length is unknown.
+5. Require a successful response with the expected content type. The bundled Bing engine accepts HTML. Mwmbl and external servers require JSON. Select at most five distinct safe HTTP(S) source URLs (1,024 bytes each), plain-text titles (128 bytes) and snippets (384 bytes). Strip markup and control characters, discard malformed entries and never request result URLs, thumbnails or favicons. Never render source HTML. Cap the combined snippets to the available prompt budget.
 6. Terminate the helper. Give the local worker numbered excerpts clearly marked as untrusted evidence. Ask for a short answer using those excerpts only. Map valid citation numbers to the original results in the UI. Discard made-up IDs. Show an insufficient-evidence message when needed. Never claim the app read a full page.
-7. On 403 explain how to enable JSON. On 429, malformed data, timeouts, network denial or zero results, explain the failure locally. Further searches require a new approval. No HTML scraping or fallback provider.
+7. On an external server 403 explain how to enable JSON. On 429, malformed data, timeouts, network denial or zero results, explain the failure locally. Further searches require a new approval. No HTML scraping or fallback provider.
 
 ## Model downloads
 
@@ -59,7 +61,7 @@ The supervisor accepts only IDs from [the embedded catalog](../catalog/models.js
 
 ## Destination validation
 
-Use one canonical parser and the same validated endpoint for display and transport. Reject credentials, fragments, ambiguous hosts, unexpected ports and endpoint query strings. For remote search accept only an explicit HTTPS DNS origin on port 443 with path `/search`. Allow no local or private remote targets. The sole HTTP exception is the exact numeric local preset, selected deliberately with no redirects or DNS. Do not accept arbitrary local ports. The user must trust the service bound to that port.
+Use one canonical parser and the same validated endpoint for display and transport. Reject credentials, fragments, ambiguous hosts, unexpected ports and endpoint query strings. For user-supplied remote servers accept only an explicit HTTPS DNS origin on port 443 with path `/search`. Allow no local or private remote targets. The sole HTTP exception is the exact numeric local preset, selected deliberately with no redirects or DNS. Do not accept arbitrary local ports. The user must trust the service bound to that port.
 
 Resolve only inside an approved helper. Check all candidate addresses on every hop, including IPv4-mapped IPv6. Reject private, loopback, link-local, multicast, unspecified, reserved, metadata and other non-global destinations outside the exact preset. Connect only to validated results without a second uncontrolled resolution. Retain the original hostname for SNI, certificate and Host verification. Use strict TLS and no environment proxy. Maintain tests for address parsing, mixed results and rebinding. Restrict signed parameters to the approved HTTPS delivery flow.
 

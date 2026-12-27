@@ -1,6 +1,13 @@
 # Progress
 
-**4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Chat requires an installed model. Keyboard and idle behavior on Sway still need confirmation.
+**4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. Intel Vulkan is preferred by default with CPU fallback. Physical hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Chat requires an installed model. Keyboard and idle behavior on Sway still need confirmation.
+
+## Steps 08 and 11 · Intel Vulkan preference and built-in SearXNG
+
+- **Changed.** Request Intel Vulkan on the first load by default, retain the CPU control and keep verified worker exit before fallback. The status shows placement independently of the preference.
+- **Changed.** Stage the pinned headless SearXNG library and two engines in the Flatpak. Show Bing and Mwmbl before approval. The Rust transfer worker fetches bounded responses, then locks out networking before SearXNG parses and ranks results. No daemon, additional permission or external setup is required. Existing server choices remain optional.
+- **Checked.** 32 targeted Rust tests, strict Clippy and formatting passed. The two-engine test passed in a disposable network namespace under the socket denial filter. Reviewed the dependency pins and retained the original manifest grants.
+- **Next.** Run the installed offline and opt-in live search checks. Verify actual layer placement, memory use and latency on an Intel desktop.
 
 ## Step 07 · Visible answers from Large
 

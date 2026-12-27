@@ -1,4 +1,5 @@
-//! One reviewed form POST. The agent and all its sockets die with this process.
+//! One reviewed search per transfer worker.
+mod bundled;
 use super::{destination, one};
 use local_llm_core::search::{self, Failure, MAX_SOURCES, Outcome, Source, Spec};
 use serde::{
@@ -23,10 +24,13 @@ fn transport_failure(error: impl Into<ureq::Error>) -> Failure {
 }
 
 pub fn run(spec: Spec) -> Outcome {
-    let target = search::endpoint(&spec.endpoint).ok_or(Failure::Invalid)?;
     if !search::valid_query(&spec.query) {
         return Err(Failure::Invalid);
     }
+    if spec.endpoint == search::BUNDLED {
+        return bundled::run(&spec.query);
+    }
+    let target = search::endpoint(&spec.endpoint).ok_or(Failure::Invalid)?;
     let body = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("q", &spec.query)
         .append_pair("format", "json")
@@ -44,7 +48,7 @@ pub fn run(spec: Spec) -> Outcome {
     decode(response)
 }
 
-fn decode(mut response: Response<Body>) -> Outcome {
+fn read_body(mut response: Response<Body>, expected: &str) -> Result<Vec<u8>, Failure> {
     match response.status().as_u16() {
         200 => (),
         403 => return Err(Failure::Forbidden),
@@ -60,7 +64,7 @@ fn decode(mut response: Response<Body>) -> Outcome {
     if !kind
         .split(';')
         .next()
-        .is_some_and(|s| s.trim().eq_ignore_ascii_case("application/json"))
+        .is_some_and(|s| s.trim().eq_ignore_ascii_case(expected))
         || header("content-encoding")?.is_some_and(|s| !s.eq_ignore_ascii_case("identity"))
         || header("transfer-encoding")?
             .is_some_and(|s| length.is_some() || !s.eq_ignore_ascii_case("chunked"))
@@ -78,7 +82,15 @@ fn decode(mut response: Response<Body>) -> Outcome {
     if bytes.len() > LIMIT || length.is_some_and(|n| n != bytes.len()) {
         return Err(Failure::Invalid);
     }
-    let page: Page = serde_json::from_slice(&bytes).map_err(|_| Failure::Invalid)?;
+    Ok(bytes)
+}
+
+fn decode(response: Response<Body>) -> Outcome {
+    decode_page(&read_body(response, "application/json")?)
+}
+
+fn decode_page(bytes: &[u8]) -> Outcome {
+    let page: Page = serde_json::from_slice(bytes).map_err(|_| Failure::Invalid)?;
     if page.results.is_empty() {
         Err(Failure::Empty)
     } else {

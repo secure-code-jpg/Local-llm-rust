@@ -51,11 +51,19 @@ fn hint(ui: &mut Ui, text: impl Into<String>) {
     ui.label(RichText::new(text.into()).size(13.0).color(MUTED));
 }
 
+#[derive(Default, PartialEq, Eq)]
+enum Provider {
+    #[default]
+    Bundled,
+    Local,
+    Custom,
+}
+
 #[derive(Default)]
 struct Prefs {
     locked: bool,
     endpoint: String,
-    local: bool,
+    provider: Provider,
 }
 
 type Shared = Arc<Mutex<Session>>;
@@ -101,21 +109,32 @@ impl App {
         self.focus_editor = tab == 0;
     }
     fn endpoint(&self) -> Option<&str> {
-        if self.prefs.local {
-            Some(search::LOCAL)
+        match self.prefs.provider {
+            Provider::Bundled => Some(search::BUNDLED),
+            Provider::Local => Some(search::LOCAL),
+            Provider::Custom => {
+                let raw = self.prefs.endpoint.as_str();
+                (raw != search::LOCAL && search::endpoint(raw).is_some()).then_some(raw)
+            }
+        }
+    }
+
+    fn destination(&self, ui: &mut Ui) {
+        if self.prefs.provider == Provider::Bundled {
+            ui.label("Built-in SearXNG sends this query to both engines");
+            ui.label(search::BING);
+            ui.label(search::MWMBL);
         } else {
-            let raw = self.prefs.endpoint.as_str();
-            (raw != search::LOCAL && search::endpoint(raw).is_some()).then_some(raw)
+            ui.add(
+                egui::Label::new(self.endpoint().unwrap_or("Choose a server in Settings.")).wrap(),
+            );
         }
     }
 
     fn review(&mut self, ui: &mut Ui, s: &mut Session, now: Duration) {
         ScrollArea::vertical().id_salt("review").show(ui, |ui| {
             ui.heading("Web search · Lucy");
-            if self.prefs.local {
-                hint(ui, "Start your own SearXNG server on port 8888 with JSON enabled. Local LLM does not start a server.");
-            }
-            hint(ui, "Only the query below goes to SearXNG. Even a local server can forward it to other engines. Remove private details.");
+            hint(ui, "Only the reviewed query leaves this app. Search providers can see it and your IP address. Remove private details.");
             let Some(query) = &mut self.query else { return };
             let edited = ui.add(TextEdit::singleline(query).char_limit(512).desired_width(f32::INFINITY).hint_text("Enter search terms")).changed();
             let valid = search::valid_query(query);
@@ -124,10 +143,8 @@ impl App {
             if !valid {
                 hint(ui, "Use words and spaces, up to 512 bytes. No URLs, commands or surrounding spaces.");
             }
-            ui.strong("SearXNG endpoint");
-            let endpoint = self.endpoint();
-            ui.add(egui::Label::new(endpoint.unwrap_or("Set an endpoint in Settings.")).wrap());
-            let configured = endpoint.is_some();
+            self.destination(ui);
+            let configured = self.endpoint().is_some();
             let ready = s.loaded == Some(Model::Search as usize) && !s.busy();
             if !ready && !s.busy() && ui.button("Load Lucy").clicked() {
                 s.apply(Action::Load(Model::Search), now);
@@ -407,26 +424,38 @@ impl App {
     }
     fn web_settings(&mut self, ui: &mut Ui, s: &Session) {
         ui.strong("Web search");
-        ui.label("SearXNG endpoint");
         ui.add_enabled_ui(s.cpu.web.pending.is_none(), |ui| {
-            ui.radio_value(&mut self.prefs.local, true, search::LOCAL);
-            ui.radio_value(&mut self.prefs.local, false, "Custom HTTPS");
-            ui.add_enabled(
-                !self.prefs.local,
-                TextEdit::singleline(&mut self.prefs.endpoint)
-                    .char_limit(512)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("https://example.org/search"),
+            ui.radio_value(
+                &mut self.prefs.provider,
+                Provider::Bundled,
+                "Built-in SearXNG · Bing and Mwmbl",
             );
+            ui.radio_value(&mut self.prefs.provider, Provider::Local, search::LOCAL);
+            ui.radio_value(&mut self.prefs.provider, Provider::Custom, "Custom HTTPS");
+            if self.prefs.provider == Provider::Custom {
+                ui.add(
+                    TextEdit::singleline(&mut self.prefs.endpoint)
+                        .char_limit(512)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("https://example.org/search"),
+                );
+            }
         });
         hint(
             ui,
-            if self.endpoint().is_none() {
-                "Search disabled. Select a local server or enter a canonical HTTPS address ending in /search."
-            } else if self.prefs.local {
-                "Requires a separate SearXNG server on this computer with JSON enabled. Local LLM does not install or start it."
-            } else {
-                "Use a trusted SearXNG server with JSON enabled. This address lasts until you quit."
+            match self.prefs.provider {
+                Provider::Bundled => {
+                    "No setup required. Each approved query goes to both engines. SearXNG ranks their results locally."
+                }
+                Provider::Local => {
+                    "Requires your own SearXNG server on port 8888 with JSON enabled."
+                }
+                Provider::Custom if self.endpoint().is_none() => {
+                    "Enter an HTTPS SearXNG address ending in /search."
+                }
+                Provider::Custom => {
+                    "Use a trusted SearXNG server with JSON enabled. This setting lasts until you quit."
+                }
             },
         );
         hint(
@@ -437,7 +466,10 @@ impl App {
 
     fn settings(&mut self, ui: &mut Ui, s: &mut Session, now: Duration) {
         ui.heading("Settings");
-        ui.checkbox(&mut s.cpu.vulkan, "Try Intel integrated graphics (Vulkan)");
+        ui.checkbox(
+            &mut s.cpu.vulkan,
+            "Prefer Intel integrated graphics (Vulkan)",
+        );
         let pending = s.cpu.requested_vulkan != s.cpu.vulkan;
         if pending && (s.loaded.is_some() || s.busy()) {
             hint(
@@ -592,7 +624,7 @@ impl App {
                     ui.colored_label(Color32::from_rgb(255, 198, 123), s.note.as_ref());
                 }
                 if s.cpu.web.pending.is_some() {
-                    ui.add(egui::Label::new(self.endpoint().unwrap_or("SearXNG")).wrap());
+                    self.destination(ui);
                 }
                 s.downloads.banner(ui);
             });

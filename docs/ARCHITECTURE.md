@@ -13,7 +13,7 @@ flowchart TD
     S -->|One approved job| N["Transfer helper · temporary"]
     N -->|Bounded bytes or snippets| S
     N -->|Download| H["Hugging Face"]
-    N -->|Search| X["One SearXNG endpoint"]
+    N -->|Search| X["Built-in engines or one SearXNG endpoint"]
     S --> D[("Private app storage")]
 ```
 
@@ -93,7 +93,7 @@ Start with [eframe's logic hook](https://docs.rs/eframe/latest/eframe/trait.App.
 
 ## Search boundary
 
-The offline UI holds the question and editable query separately. **Search once** submits the displayed query and endpoint with the worker generation and an increasing approval serial. The supervisor checks the serial, idle worker identity and offline policy before consuming the matching core job. A cancellation flag invalidates the serial even during a blocking portal spawn. Search shares the transfer slot with downloads and gets fresh pipes, a 2 KiB maximum job frame and one 16 KiB result frame. The supervisor checks the job ID and source fields, then requires EOF and a successful portal exit before returning excerpts.
+The offline UI holds the question and editable query separately. **Search once** submits the displayed query and provider selection with the worker generation and an increasing approval serial. The supervisor checks the serial, idle worker identity and offline policy before consuming the matching core job. A cancellation flag invalidates the serial even during a blocking portal spawn. Search shares the transfer slot with downloads and gets fresh pipes, a 2 KiB maximum job frame and one 16 KiB result frame. The supervisor checks the job ID and source fields, then requires EOF and a successful portal exit before returning excerpts.
 
 The UI builds the source table independently of generated text. Only the current question and byte-budgeted excerpts enter the offline generation request. The UI buffers this answer until it can check split citation IDs without redrawing per token. Excerpts are dropped after building the prompt. Search turns stay visible and are omitted from later inference history.
 
@@ -109,7 +109,7 @@ The UI pipes carry distinct inference and model management messages. Download re
 
 - **Chat** — model picker, clear local/search state, message list, editable draft, Send, Stop, Unload now, New and Delete chat. Show loading, streaming, background unload and failure states. Keep scroll position when reading older messages. Enter sends and Shift+Enter inserts a newline. Show tokens/s and actual backend only when known.
 - **Models** — four cards with publisher, quantizer, size, purpose, local state and Download, Cancel, Resume, Load, Unload or Delete as appropriate. Confirm deletion and show verification separately from transfer. Never show a partial as installed.
-- **Settings** — Intel Vulkan opt-in, network lock and SearXNG endpoint. Model presets control generation limits and chat stays in memory. Show the background rule and active restrictions.
+- **Settings** — Intel Vulkan preference, network lock and SearXNG provider selection. Model presets control generation limits and chat stays in memory. Show the background rule and active restrictions.
 - Keep a visible destination and cancel action during each transfer. Show “Local only” when locked. Render citations from a trusted source table as selectable URL text. No remote previews or automatic browser launches. Keep errors actionable without logging private material.
 
 Store models under `$XDG_DATA_HOME/models`, optional local transcripts under `$XDG_DATA_HOME/chats` and preferences under `$XDG_CONFIG_HOME` in the supervisor. Default to session-only chat, with explicit opt-in for saving. Use generated IDs, owner-only permissions, bounded versioned files and atomic replacement. Never persist KV caches, signed URLs, approved jobs or chain-of-thought. A new chat clears inference context. History and model deletion are separate actions.
@@ -142,7 +142,7 @@ On expiry the supervisor tells the UI to enter the closing state and closes the 
 
 ## Step 08 Vulkan fitting
 
-CPU is the session default. The opt-in load selects the fixed offline Vulkan executable and DRI profile. Only an integrated device reported by the ggml Vulkan registry with an Intel description is eligible. The worker supplies an explicit one-device list. CPU uses a separate registry with no Vulkan dependency.
+Intel Vulkan is the session default. The initial load selects the fixed offline Vulkan executable and DRI profile. Only an integrated device reported by the ggml Vulkan registry with an Intel description is eligible. The worker supplies an explicit one-device list. CPU uses a separate registry with no Vulkan dependency.
 
 Before mapping weights, llama.cpp simulates model, context (including KV and recurrent state) and compute allocations. The worker counts every buffer against available host memory, with 4 GiB of system headroom, visible process and cgroup limits and 256 MiB for staging. The GPU budget independently caps the device subset with the same staging margin. An unavailable host memory reading blocks loading. If Flatpak hides the cgroup hierarchy, the worker caps the candidate at half of physical RAM before staging and still applies all visible limits. Load failures cross the control channel as fixed error categories and, for a memory refusal, two byte counts. When ggml reports a completely free heap, use at most half because the budget extension may be absent.
 

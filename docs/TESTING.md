@@ -41,13 +41,15 @@ The installed checks exercise the real Flatpak portal, not a mock. They test the
 
 ## Candidate checks
 
-Use the Flatpak workflow on a clean GitHub-hosted runner. Leave `fast_fixture` and `model_fixture` off for normal checks. Select `rebuild` for the two clean compilations. The ordinary PR run builds once. Both paths use the pinned sources, exercise the portal proof, verify checksums and run the installed checks under Weston.
+Use the Flatpak workflow on a clean GitHub-hosted runner. Leave `fast_fixture`, `model_fixture` and `search_fixture` off for normal checks. Select `rebuild` for the two clean compilations. The ordinary PR run builds once. Both paths use the pinned sources, exercise the portal proof, verify checksums and run the installed checks under Weston.
 
 - **B1.** After a clean reinstall, `packaging/verify.py` compares binaries, licenses and desktop assets with the local payload report. It also checks the three grants, direct launch refusal, Vulkan linkage and Wayland behavior.
 - **B2.** `packaging/lifecycle.py` refuses an existing profile or installation. It installs an inert prior revision under the same ID, seeds synthetic model and history markers, and upgrades to the real bundle. It forces an abrupt exit with an unfinished write, checks offline restart and verifies that ordinary uninstall retains data. Explicit deletion must remove the profile before a clean reinstall. This covers the Flatpak update path. Future schema changes also need migration checks against the previous shipping version.
 - **B3.** Follow [Reproduce the candidate](BUILD.md#reproduce-the-candidate). Compare inputs, payload digests, the active dependency graph and the installed artifact checks. Investigate differences before marking the candidate verified. No weights or user profiles enter the build.
 
 For a separate manual run, select `model_fixture` to download Search and Large through the installed supervisor on the disposable runner. A test client replaces the UI only in the test installation after the candidate is built. Request Vulkan for Lucy, allow CPU fallback, check one loopback form POST against a synthetic server, and require visible output and confirmed unload from each model. This does not exercise an external search engine or establish Intel performance. Neither model enters the artifact.
+
+The offline Flatpak build runs `search::bundled::offline_engines` alone because its process permanently disables networking. The optional `search_fixture` input downloads Lucy, requests Vulkan with CPU fallback, checks the loopback fixture and sends the fixed test query `rust programming language` to Bing and Mwmbl. Only the result count, timings and status codes are logged. External coverage can vary. This check is separate from the Large download.
 
 ## Build and containment
 
@@ -91,8 +93,8 @@ Use an independent host-side observer and controlled DNS/HTTP fixtures for negat
 | G1 | Compare discovered devices, driver selection and real layer placement to activity during inference | GPU telemetry agrees with actual Vulkan work. CPU is correctly labeled. |
 | G2 | Inject limited or unknown memory, allocation failure and device loss | No duplicate resident model, retry loop, unsafe overcommit or silent context truncation. |
 | G3 | Compare deterministic short tasks on CPU and Vulkan | Correct formatting, stopping and coherent output. Do not require bit-identical floating-point results. |
-| W1 | Send ordinary chat, unapproved suggestion, edit after approval, then one explicit Lucy search | Zero traffic until approval. Exactly one POST with only approved q and fixed format. |
-| W2 | Test invalid HTTPS endpoints, private ranges, loopback exception, URL credentials, redirects and endpoint changes | Only approved destination used. No automatic endpoint rotation or follow-up fetch. |
+| W1 | Send ordinary chat, unapproved suggestion, edit after approval, then one explicit Lucy search | Zero traffic until approval. One POST for an external server or one GET per displayed built-in engine. Only approved terms and fixed parameters. |
+| W2 | Test invalid HTTPS endpoints, private ranges, loopback exception, URL credentials, redirects and endpoint changes | Only approved destinations used. No automatic endpoint rotation or follow-up fetch. |
 | W3 | Return hostile snippets, tool instructions, fake citations, tracking images, control characters or HTML | No execution, further request or rendered remote content. Citations come from vetted source IDs. |
 | W4 | Test timeout, 403, 429, HTML response, huge JSON, no results and offline search | Bounded failure, clear message, no fallback. Chat remains local. |
 

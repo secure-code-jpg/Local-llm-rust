@@ -80,13 +80,14 @@ fn search_message(error: Failure) -> std::borrow::Cow<'static, str> {
             "429 · Search rate limit reached. Wait before trying again."
         }
         Failure::Empty => "No usable excerpts. Try a different query.",
+        Failure::BundledUnavailable => "Bundled SearXNG could not process the results. Retry or select another server in Settings.",
         Failure::LocalUnavailable => "Cannot reach local SearXNG. Start it on 127.0.0.1:8888 or choose a trusted HTTPS server in Settings.",
-        Failure::Dns => "Could not resolve your SearXNG server. Check its hostname and DNS.",
-        Failure::Blocked => "DNS returned a blocked address for the SearXNG server.",
-        Failure::Tls => "Could not verify the secure connection to SearXNG.",
-        Failure::Http(code) => return format!("SearXNG returned HTTP {code}. Check the /search endpoint in Settings.").into(),
+        Failure::Dns => "Could not resolve the search service. Check DNS and network access.",
+        Failure::Blocked => "DNS returned a blocked address for the search service.",
+        Failure::Tls => "Could not verify the secure connection to the search service.",
+        Failure::Http(code) => return format!("Search returned HTTP {code}. Check the provider in Settings.").into(),
         Failure::Network => {
-            "Search failed. Check the SearXNG endpoint and network access."
+            "Search failed. Check network access or choose another provider in Settings."
         }
         Failure::Offline => {
             "Search unavailable. Check offline lock and Flatpak network access."

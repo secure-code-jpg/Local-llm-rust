@@ -5,7 +5,7 @@ test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test "${GITHUB_EVENT_NAME:-}" = workflow_dispatch
 if [ "${1:-}" = models ]; then
-    test "${MODEL_FIXTURE:-}" = true
+    test "${MODEL_FIXTURE:-}" = true || test "${SEARCH_FIXTURE:-}" = true
     client=model-check
 else
     test "${FAST_FIXTURE:-}" = true
@@ -22,6 +22,10 @@ installed=$(flatpak info --user --show-location "$app")
 flatpak build-init "$tmp/test" "$app" org.freedesktop.Sdk org.freedesktop.Platform 26.08
 install -Dm755 -t "$tmp/test/files/bin" "$installed/files/bin/local-llm" "$installed/files/bin/local-llm-cpu" \
     "$installed/files/bin/local-llm-transfer" "$installed/files/bin/local-llm-vulkan"
+if [ "${SEARCH_FIXTURE:-}" = true ] && [ "$client" = model-check ]; then
+    mkdir -p "$tmp/test/files/lib"
+    cp -r "$installed/files/lib/searxng" "$tmp/test/files/lib/"
+fi
 install -Dm755 "target/debug/examples/$client" "$tmp/test/files/bin/local-llm-ui"
 flatpak build-finish --command=local-llm --socket=wayland --device=dri --share=network "$tmp/test"
 flatpak build-export "$tmp/repo" "$tmp/test" >/dev/null

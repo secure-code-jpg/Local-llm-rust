@@ -24,11 +24,17 @@ Checked 2026-12-17. Recheck version compatibility, advisories and licenses befor
 
 Prefer the smallest feature set. No async service runtime, browser, GPU monitoring daemon, Python inference stack or separate model server. GIO is used for the sandbox portal, with no GTK UI. Verify native libraries in the selected runtime. Include missing ones as pinned Flatpak modules. Keep helper-specific dependencies out of other binaries. Use the native library directly so the reviewed release and headers agree.
 
+## Bundled search dependencies
+
+The transfer worker embeds the runtime's CPython 3.14 with [PyO3 0.30.1](https://crates.io/crates/pyo3/0.30.1) (MIT or Apache-2.0, default features off). Install Python development libraries for host testing. Use `PYO3_PYTHON=/usr/bin/python3` on a matching Python 3.14 host for the installed proof.
+
+[Connected staging](../packaging/searxng.py) verifies the archive of [SearXNG 34c1913](https://github.com/searxng/searxng/tree/34c191342322802232b0769e07c3bf5c48e22a93) (AGPL-3.0-or-later) and the [pinned x86-64 wheels](../packaging/searxng-wheels.lock). It keeps the Bing and Mwmbl engines, normalization, result ranking and their imports. The staging script removes the CLI and replaces the network layer with a refusal. Python modules, the local adapter, source pins and wheel license notices live under `/app/lib/searxng`. The app uses Rust for the transport, approval and final output checks. No Python packages are downloaded at launch.
+
 ## Build the preview
 
 Use Flatpak 1.18.6 with spawn portal v8 and a working filtered session bus. Older portals are refused. In particular, 1.14.6 clears the launcher's environment before resolving the Wayland socket, even when the child has the display grant. CI builds the SHA-256-checked reference Flatpak under the runner's temporary directory. This is a host test prerequisite and adds no component to the app.
 
-Use a clean Linux checkout with Git, rustup, pkg-config, Wayland and xkbcommon development files, Flatpak, flatpak-builder, desktop-file-utils, elfutils, GLib and libseccomp development files, the SVG loader (librsvg2-common on Ubuntu), AppStream and Python 3. The [workflow](../.github/workflows/flatpak.yml) lists the Ubuntu packages. CI uses Weston for an isolated headless Wayland session.
+Use a clean Linux checkout with Git, rustup, pkg-config, Wayland and xkbcommon development files, Flatpak, flatpak-builder, desktop-file-utils, elfutils, GLib and libseccomp development files, the SVG loader (librsvg2-common on Ubuntu), AppStream and Python 3.14 with development headers. The [workflow](../.github/workflows/flatpak.yml) lists the Ubuntu packages. CI uses Weston for an isolated headless Wayland session.
 
 ### Connected preparation
 

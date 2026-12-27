@@ -19,6 +19,7 @@ echo "f9de435f3b356d0be32198a3db551c100dcf2f6a4c85afb9c0f69a986a422fc0  $tmp/lla
 tar -xf "$tmp/llama.tar.gz" --strip-components=1 -C "$tmp/llama"
 python3 packaging/shaderc.py "$tmp"
 mkdir native
+python3 packaging/searxng.py
 mv "$tmp/shaderc" native/shaderc
 mv "$tmp/llama" native/llama
 cargo --config packaging/config.toml run --frozen -p bindings

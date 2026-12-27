@@ -17,6 +17,10 @@ on:
         description: "Download Search and Large on this disposable runner and check loading, local search and inference"
         type: boolean
         default: false
+      search_fixture:
+        description: "Download Lucy and run one public test query through bundled SearXNG (Bing and Mwmbl)"
+        type: boolean
+        default: false
       fast_fixture:
         description: "Download and verify the pinned Fast model on this disposable runner only"
         type: boolean
@@ -28,6 +32,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-26.04
+    env:
+      PYO3_PYTHON: /usr/bin/python3
     timeout-minutes: 60
     steps:
       - name: Check out the sources
@@ -40,7 +46,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             appstream dbus-daemon desktop-file-utils elfutils flatpak flatpak-builder \
-            libclang-dev libglib2.0-dev libseccomp-dev librsvg2-common libwayland-dev libxkbcommon-dev pkg-config weston xdg-desktop-portal
+            python3-dev libclang-dev libglib2.0-dev libseccomp-dev librsvg2-common libwayland-dev libxkbcommon-dev pkg-config weston xdg-desktop-portal
           rustup show active-toolchain
 
       - name: Build the reference Flatpak portal for this runner
@@ -93,6 +99,7 @@ jobs:
         env:
           REBUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.rebuild }}
           MODEL_FIXTURE: ${{ github.event_name == 'workflow_dispatch' && inputs.model_fixture }}
+          SEARCH_FIXTURE: ${{ github.event_name == 'workflow_dispatch' && inputs.search_fixture }}
           FAST_FIXTURE: ${{ github.event_name == 'workflow_dispatch' && inputs.fast_fixture }}
         run: |
           export XDG_RUNTIME_DIR WAYLAND_DISPLAY=wayland-test
@@ -117,7 +124,7 @@ jobs:
           (cd dist && sha256sum --check SHA256SUMS)
           python3 packaging/lifecycle.py
           python3 packaging/verify.py
-          if [[ "$MODEL_FIXTURE" = true ]]; then packaging/cpu-check.sh models; fi
+          if [[ "$MODEL_FIXTURE" = true || "$SEARCH_FIXTURE" = true ]]; then packaging/cpu-check.sh models; fi
           if [[ "$FAST_FIXTURE" = true ]]; then packaging/cpu-check.sh; fi
           TEST
 

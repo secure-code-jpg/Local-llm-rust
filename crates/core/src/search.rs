@@ -6,6 +6,10 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+// Internal selection only. This marker is never accepted as a URL.
+pub const BUNDLED: &str = "bundled";
+pub const BING: &str = "https://www.bing.com/search";
+pub const MWMBL: &str = "https://api.mwmbl.org/api/v1/search/";
 pub const LOCAL: &str = "http://127.0.0.1:8888/search";
 pub const MAX_SOURCES: usize = 5;
 pub const TITLE: usize = 128;
@@ -21,7 +25,7 @@ pub struct Spec {
 
 impl Spec {
     pub fn valid(&self) -> bool {
-        valid_query(&self.query) && endpoint(&self.endpoint).is_some()
+        valid_query(&self.query) && (self.endpoint == BUNDLED || endpoint(&self.endpoint).is_some())
     }
 }
 
@@ -102,6 +106,7 @@ pub enum Failure {
     Timeout,
     Network,
     LocalUnavailable,
+    BundledUnavailable,
     Dns,
     Blocked,
     Tls,

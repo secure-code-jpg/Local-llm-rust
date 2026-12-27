@@ -1,8 +1,8 @@
 # Local-llm-rust
 
-Local LLM is a Wayland-only Flatpak for Linux. It uses Rust and egui for the interface and llama.cpp in a separate offline worker. CPU is the default. Intel Vulkan is experimental.
+Local LLM is a Wayland-only Flatpak for Linux. It uses Rust and egui for the interface and llama.cpp in a separate offline worker. The default is Intel integrated graphics via Vulkan with automatic CPU fallback. Physical GPU performance remains unverified.
 
-**Development preview.** No model weights are bundled. The installed Fast model has [answered offline, stopped and unloaded](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949). The [installed Search and Large check](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52113726569) confirmed a local search result, visible text from both models, a completed Large answer and clean unloads. Medium, full desktop behavior and Intel graphics still need [verification](PROGRESS.md). Chat stays in memory. Web search starts disabled.
+**Development preview.** No model weights are bundled. The installed Fast model has [answered offline, stopped and unloaded](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949). The [installed Search and Large check](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52113726569) confirmed a local search result, visible text from both models, a completed Large answer and clean unloads. Medium, full desktop behavior and Intel graphics still need [verification](PROGRESS.md). Chat stays in memory. Every web search requires explicit approval.
 
 ## Install from source
 
@@ -36,7 +36,7 @@ The supervisor checks length and SHA-256 before publication. After restarting, *
 
 ## Intel integrated graphics
 
-CPU is the default pending measurements on Intel hardware. Open **Settings** with **Ctrl+3** and select **Try Intel integrated graphics (Vulkan)**. The session preference applies at the next load. If a model is already loaded, finish or stop the reply and click **Reload model** to switch while keeping the chat. The status shows the active backend, GPU layers including the output layer, and context size in tokens. **CPU fallback** means the GPU load could not complete.
+The app tries Intel Vulkan first. For CPU only, open **Settings** with **Ctrl+3** and clear **Prefer Intel integrated graphics (Vulkan)**. The session preference applies at the next load. If a model is already loaded, finish or stop the reply and click **Reload model** to switch while keeping the chat. The status shows the active backend, GPU layers including the output layer, and context size in tokens. **CPU fallback** means the GPU load could not complete.
 
 The worker reserves about 4 GiB for the system. A memory refusal shows the estimate and usable budget. Close other applications and retry or choose a smaller preset in Models. A failed reply stays visible and is never sent again automatically. [Step 10 hardware validation](docs/TESTING.md#intel-hardware-checks) is pending.
 
@@ -56,7 +56,7 @@ A running answer can finish in the background. Its two minutes start after compl
 
 ## Search once with Lucy
 
-1. Install **Search** (Lucy) in Models. In **Settings → Web search**, choose the local preset for a server you run or enter a trusted HTTPS endpoint such as `https://example.org/search`. [Enable JSON in SearXNG](docs/NETWORK.md#searxng-setup). Settings last until you quit.
+1. Install **Search** (Lucy) in Models. The Flatpak includes SearXNG. No separate server or container is needed. By default each approved query goes directly to Bing and Mwmbl. Both see your query and IP address. To use your own server instead, open **Settings → Web search** and select a [JSON-enabled SearXNG endpoint](docs/NETWORK.md#searxng-setup).
 2. Select **Search** in Chat, type your question and click **Web search…**. Edit the query and check the destination. Remove private details. Even a local instance may forward the query to other engines.
 3. Choose **Search once** to send that query. Esc cancels. **Send locally** and Enter in the chat editor always use local inference.
 

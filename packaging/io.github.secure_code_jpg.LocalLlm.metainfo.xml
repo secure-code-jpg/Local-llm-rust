@@ -10,7 +10,7 @@
     <name>secure-code-jpg</name>
   </developer>
   <description>
-    <p>Run a verified model locally on the CPU and stream answers in a Wayland
+    <p>Run a verified model locally on Intel integrated graphics or CPU in a Wayland
     window. Chat stays in memory. Installed models work offline.</p>
     <p>Models are downloaded only on request. The optional search feature
     requires a separate confirmation for each query.</p>

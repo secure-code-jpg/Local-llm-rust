@@ -53,6 +53,7 @@ def build_notices():
     dirty = output("git", "status", "--porcelain")
     with Path("native/THIRD-PARTY.txt").open("w") as file:
         print("Local LLM · GPL-3.0-only", file=file)
+        print("SearXNG · AGPL-3.0-or-later. See /app/lib/searxng for source, modifications, wheel pins and licenses.", file=file)
         print(f"https://github.com/secure-code-jpg/Local-llm-rust/tree/{revision}",
               "(modified tree)" if dirty else "", file=file)
         print("See docs/BUILD.md and packaging/prepare.sh for build instructions and native source pins.", file=file)

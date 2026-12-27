@@ -17,3 +17,4 @@ ureq = { version = "=3.6.0", default-features = false, features = ["rustls"] }
 url = "=2.5.9"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157", features = ["raw_value"] }
+pyo3 = { version = "=0.30.1", default-features = false }
