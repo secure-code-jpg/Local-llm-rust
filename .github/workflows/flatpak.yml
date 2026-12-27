@@ -13,6 +13,10 @@ on:
         description: "Compare two clean offline Flatpak builds"
         type: boolean
         default: false
+      model_fixture:
+        description: "Download Search and Large on this disposable runner and check loading, local search and inference"
+        type: boolean
+        default: false
       fast_fixture:
         description: "Download and verify the pinned Fast model on this disposable runner only"
         type: boolean
@@ -88,6 +92,7 @@ jobs:
       - name: Build without downloads and exercise the installed bundle
         env:
           REBUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.rebuild }}
+          MODEL_FIXTURE: ${{ github.event_name == 'workflow_dispatch' && inputs.model_fixture }}
           FAST_FIXTURE: ${{ github.event_name == 'workflow_dispatch' && inputs.fast_fixture }}
         run: |
           export XDG_RUNTIME_DIR WAYLAND_DISPLAY=wayland-test
@@ -112,6 +117,7 @@ jobs:
           (cd dist && sha256sum --check SHA256SUMS)
           python3 packaging/lifecycle.py
           python3 packaging/verify.py
+          if [[ "$MODEL_FIXTURE" = true ]]; then packaging/cpu-check.sh models; fi
           if [[ "$FAST_FIXTURE" = true ]]; then packaging/cpu-check.sh; fi
           TEST
 
