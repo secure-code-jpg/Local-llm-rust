@@ -6,10 +6,11 @@
 
 - **Changed.** Accept Secureblue’s existing read-only OS override only for the outer process with its matching hardened_malloc library. Keep the child profiles free of host mounts and unset the inaccessible preload in portal spawns. The manifest and approved network destinations are unchanged.
 - **Changed.** A single reply frame precedes the raw payload. Loader warnings on stderr can no longer corrupt the validator. Report specific transfer failures without exposing signed links. The opt-in Fast fixture now exercises the packaged downloader before offline CPU loading.
-- **Checked.** 39 targeted Rust tests, six proof tests, formatting and strict Clippy passed. Reproduced the startup denial with a real hardened_malloc preload in a disposable namespace. The updated supervisor passed that check and reached the bus check. All four immutable routes returned GGUF prefixes and the expected lengths through the cloud transport. The installed transfer and a full Secureblue desktop launch remain separate checks.
+- **Checked.** 39 targeted Rust tests, six proof tests, formatting and strict Clippy passed. Reproduced the startup denial with a real hardened_malloc preload in a disposable namespace. The updated supervisor passed that check and reached the bus check. All four immutable routes returned GGUF prefixes and the expected lengths through the cloud transport. The desktop launch on Secureblue remains unverified.
 - **Evidence.** The [installed build](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52025566841) passed the isolation, lifecycle and offline Wayland checks. A disposable test with a simulated portal, real hardened_malloc and cloud transport verified Fast twice, including a mid-stream cancellation and resume. Fresh prefixes and tail ranges passed for all four models. Injecting a loader warning broke the previous validator pipe with an integrity error. A blocked connection reproduced the old generic network error.
-- **Fixture.** The [first live run](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52025583290) exited with status 77 before a download. Give the supervisor clean standard streams and close inherited runner descriptors as in the offline test. Keep the production descriptor guard unchanged.
-- **Next.** Repeat the opt-in installed Fast check, then verify cancellation and resume on the installed app.
+- **Fixture.** The [first live run](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52025583290) exited with status 77 before a download. The fixture now closes inherited runner descriptors and supplies clean standard streams as in the offline test. The production descriptor guard is unchanged.
+- **Installed Fast.** The [live run on 184f617](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52027815021) passed. The packaged supervisor and transfer worker downloaded Fast using the test client. An independent size and digest check passed. Offline relaunch, ten CPU loads and exits, Stop, idle eviction and network denial passed. The [standard build](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52027816217) passed as well.
+- **Next.** Verify Secureblue desktop startup, installed cancellation and resume, and the other three complete transfers. The old generic failure alone cannot identify which network check failed on the desktop.
 
 ## Step 04 · Model selection · 2026-12-26
 
@@ -26,7 +27,7 @@
 | 03 | State machine | Verified | [L1–L3](crates/core/tests/lifecycle.rs) and [frame tests](crates/core/tests/wire.rs) |
 | 04 | UI | In progress | Mock flow passed in egui. Sway workspace test remains unverified. |
 | 05 | Catalog and storage | In progress | M1–M3 and the Fast handoff passed on the original layout. Repeat the installed handoff with linked home directories and check exit before deletion. |
-| 06 | Downloads | In progress | Four routes checked. Verify installed transfer, cancellation, resume and offline restart. |
+| 06 | Downloads | In progress | [Installed Fast and offline restart](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52027815021) passed. Verify installed cancellation and resume. |
 | 07 | CPU | Verified | [Installed Fast, Stop and unload](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50301054248) and [UI retry test](crates/ui/src/live.rs) |
 | 08 | Vulkan | Implemented | [Flatpak CI](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50657253396) passed. Hardware validation is Step 10. |
 | 09 | Memory recovery | In progress | [Ten Fast cycles and idle eviction](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949) passed. Repeat across presets on the [Wayland desktop](docs/TESTING.md#intel-hardware-checks). |

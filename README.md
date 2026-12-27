@@ -16,6 +16,8 @@ flatpak run --user --unshare=network io.github.secure_code_jpg.LocalLlm
 
 If you already have a model installed, you can chat offline. To download your first model, close the offline window and launch normally. See [upgrades and data removal](docs/BUILD.md#upgrade-and-removal) before uninstalling.
 
+On Secureblue, leave hardened_malloc enabled. The supervisor recognizes the [read-only allocator override](SECURITY.md#supervisor-and-child-isolation). Child sandboxes have no host OS mount. No additional filesystem permission is required.
+
 ## Download a model
 
 ```sh
