@@ -1,7 +1,9 @@
-//! One reviewed search per transfer worker.
+//! One search or one bounded batch of article reads per disposable worker.
 mod bundled;
+mod pages;
 use super::{destination, one};
 use local_llm_core::search::{self, Failure, MAX_SOURCES, Outcome, Source, Spec};
+pub use pages::read;
 use serde::{
     Deserialize,
     de::{SeqAccess, Visitor},
@@ -37,6 +39,9 @@ pub fn run(spec: Spec) -> Outcome {
         .finish();
     let response = destination::search_agent(target)
         .post(&spec.endpoint)
+        .config()
+        .timeout_global(Some(std::time::Duration::from_secs(12)))
+        .build()
         .header("content-type", "application/x-www-form-urlencoded")
         .header("accept", "application/json")
         .header("accept-encoding", "identity")
@@ -48,7 +53,15 @@ pub fn run(spec: Spec) -> Outcome {
     decode(response)
 }
 
-fn read_body(mut response: Response<Body>, expected: &str) -> Result<Vec<u8>, Failure> {
+fn read_body(response: Response<Body>, expected: &str) -> Result<Vec<u8>, Failure> {
+    bounded_body(response, &[expected], LIMIT)
+}
+
+fn bounded_body(
+    mut response: Response<Body>,
+    expected: &[&str],
+    limit: usize,
+) -> Result<Vec<u8>, Failure> {
     match response.status().as_u16() {
         200 => (),
         403 => return Err(Failure::Forbidden),
@@ -61,14 +74,14 @@ fn read_body(mut response: Response<Body>, expected: &str) -> Result<Vec<u8>, Fa
         .map(str::parse::<usize>)
         .transpose()
         .map_err(|_| Failure::Invalid)?;
-    if !kind
-        .split(';')
-        .next()
-        .is_some_and(|s| s.trim().eq_ignore_ascii_case(expected))
-        || header("content-encoding")?.is_some_and(|s| !s.eq_ignore_ascii_case("identity"))
+    if !kind.split(';').next().is_some_and(|s| {
+        expected
+            .iter()
+            .any(|mime| s.trim().eq_ignore_ascii_case(mime))
+    }) || header("content-encoding")?.is_some_and(|s| !s.eq_ignore_ascii_case("identity"))
         || header("transfer-encoding")?
             .is_some_and(|s| length.is_some() || !s.eq_ignore_ascii_case("chunked"))
-        || length.is_some_and(|n| n > LIMIT)
+        || length.is_some_and(|n| n > limit)
     {
         return Err(Failure::Invalid);
     }
@@ -76,10 +89,10 @@ fn read_body(mut response: Response<Body>, expected: &str) -> Result<Vec<u8>, Fa
     response
         .body_mut()
         .as_reader()
-        .take(LIMIT as u64 + 1)
+        .take(limit as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(transport_failure)?;
-    if bytes.len() > LIMIT || length.is_some_and(|n| n != bytes.len()) {
+    if bytes.len() > limit || length.is_some_and(|n| n != bytes.len()) {
         return Err(Failure::Invalid);
     }
     Ok(bytes)
@@ -167,6 +180,7 @@ fn sources<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Source>, D:
                 let snippet = plain(&hit.content, search::SNIPPET);
                 if !title.is_empty() && !snippet.is_empty() {
                     selected.push(Source {
+                        read: false,
                         title,
                         snippet,
                         url: hit.url,

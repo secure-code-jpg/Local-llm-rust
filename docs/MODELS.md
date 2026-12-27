@@ -5,11 +5,11 @@
 | ID | Upstream card | GGUF file metadata | Context / maximum new tokens | Thinking |
 | --- | --- | --- | ---: | --- |
 | fast | [Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) | [Unsloth](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/blob/main/Qwen3.5-0.8B-Q4_K_M.gguf) | 2048 / 512 | Off |
-| search | [Lucy 1.7B](https://huggingface.co/Menlo/Lucy) | [mradermacher](https://huggingface.co/mradermacher/Lucy-GGUF/blob/main/Lucy.Q4_K_M.gguf) | 4096 / 1024 | Model default |
+| search | [Lucy 1.7B](https://huggingface.co/Menlo/Lucy) | [mradermacher](https://huggingface.co/mradermacher/Lucy-GGUF/blob/main/Lucy.Q4_K_M.gguf) | 4096 / 1024 | Off |
 | medium | [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) | [Unsloth](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/blob/main/Qwen3.5-4B-Q4_K_M.gguf) | 8192 / 2048 | Off |
 | large | [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) | [Unsloth](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/blob/main/Qwen3.5-9B-Q4_K_M.gguf) | 8192 / 4096 | Off |
 
-All three Qwen presets use the direct answer template to avoid spending the reply window on hidden generation. Memory use and response time depend on the device. Use Medium by default when installed. Let the user choose among installed models otherwise. Lucy can work locally without a network grant. Only its explicit [search workflow](NETWORK.md#search-flow) may request web results.
+All four presets use the direct answer template to avoid spending the reply window on hidden generation. Memory use and response time depend on the device. Use Medium by default when installed. Let the user choose among installed models otherwise. Lucy can work locally without a network grant. When online, sending a message with Lucy selected starts its [search workflow](NETWORK.md#search-flow). Its history-free query step has a separate 32-token limit.
 
 ## Establishing trust
 

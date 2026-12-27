@@ -2,7 +2,7 @@ use super::{Duration, Effects, Fault, Id, Model, Timer};
 use serde::{Deserialize, Serialize};
 
 /// Constructed by trusted policy code, never decoded from a child. The model
-/// identifies an immutable catalog entry. A search owns the exact reviewed endpoint
+/// identifies an immutable catalog entry. A search owns the selected endpoint
 /// and query, never a lookup of mutable settings.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Review {

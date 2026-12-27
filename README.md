@@ -2,7 +2,7 @@
 
 Local LLM is a Wayland-only Flatpak for Linux. It uses Rust and egui for the interface and llama.cpp in a separate offline worker. The default is Intel integrated graphics via Vulkan with automatic CPU fallback. Physical GPU performance remains unverified.
 
-**Development preview.** No model weights are bundled. The installed Fast model has [answered offline, stopped and unloaded](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949). The [installed Search and Large check](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52113726569) confirmed a local search result, visible text from both models, a completed Large answer and clean unloads. Medium, full desktop behavior and Intel graphics still need [verification](PROGRESS.md). Chat stays in memory. Every web search requires explicit approval.
+**Development preview.** No model weights are bundled. The installed Fast model has [answered offline, stopped and unloaded](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949). The [installed Search and Large check](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52113726569) confirmed a local search result, visible text from both models, a completed Large answer and clean unloads. Medium, full desktop behavior and Intel graphics still need [verification](PROGRESS.md). Chat stays in memory. Sending a message with **Search** selected uses the web when online.
 
 ## Install from source
 
@@ -54,6 +54,14 @@ CPU mode uses preset context and response limits, greedy decoding and up to eigh
 
 A running answer can finish in the background. Its two minutes start after completion or cancellation. The supervisor counts time spent asleep and checks the deadline on resume. Switching waits for the old worker to exit. If exit cannot be confirmed, model controls stay disabled so you can copy the chat before closing. Wayland does not reliably report minimization, so an unfocused window can also qualify. See [lifecycle and memory](docs/ARCHITECTURE.md#idle-unload).
 
+## Ask Lucy about the web
+
+Install **Search** (Menlo Lucy) in Models. In Chat, choose **Search**, type a question such as “What are today’s top news headlines?” and press **Enter** or **Send online**. Lucy chooses search words, the app retrieves results and reads up to three public HTTPS pages, and Lucy answers with numbered sources. Esc stops the turn. The Flatpak includes SearXNG and requires no separate service.
+
+**Privacy.** Keep personal information out of online questions. Search terms come from the current message only, up to 512 UTF-8 bytes. Bing and Mwmbl normally receive those terms. General headline requests use the BBC and Guardian world feeds for the current UTC day without sending search terms. An optional [SearXNG server](docs/NETWORK.md#searxng-setup) replaces both built-in routes. Search providers and sites visited can see your IP address. Earlier messages stay out of both the search and the answer prompt.
+
+Sources distinguish pages read from search excerpts. Some sites block automated requests or require JavaScript. The app checks citation numbers. Check important claims against the listed links. **Settings → Lock offline** keeps Lucy local. Fast, Medium and Large always answer offline.
+
 ## Search once with Lucy
 
 1. Install **Search** (Lucy) in Models. The Flatpak includes SearXNG. No separate server or container is needed. By default each approved query goes directly to Bing and Mwmbl. Both see your query and IP address. To use your own server instead, open **Settings → Web search** and select a [JSON-enabled SearXNG endpoint](docs/NETWORK.md#searxng-setup).
@@ -79,9 +87,9 @@ One model in memory at a time. Sizes are rounded disk downloads, not memory requ
 | --- | --- |
 | `--socket=wayland` | Display the window |
 | `--device=dri` | Render the UI and accelerate inference |
-| `--share=network` | Explicit downloads and individually approved searches |
+| `--share=network` | Explicit downloads and online Lucy turns |
 
-Flatpak grants network access for the app as a whole. The supervisor seals its socket access before launching the offline UI. A fresh transfer sandbox gets one approved model and offset or one reviewed search query and endpoint. It has no access to app files. No analytics, remote inference, background updates or listening server.
+Flatpak grants network access for the app as a whole. The supervisor seals its socket access before launching the offline UI. A fresh transfer sandbox gets one approved model and offset or one search request or a bounded list of result pages. It has no access to app files. No analytics, remote inference, background updates or listening server.
 
 You can view installed files and chat with downloaded models offline. [SearXNG setup and offline controls](docs/NETWORK.md) · [Security boundaries and reporting](SECURITY.md)
 

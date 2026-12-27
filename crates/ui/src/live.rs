@@ -76,11 +76,13 @@ impl Cpu {
         } else if self.stopping {
             Some("Stopping…")
         } else if self.web.pending.is_some() {
-            Some("Searching…")
+            Some("Searching and reading pages…")
         } else if self.loading.is_some() {
             Some("Checking and loading…")
+        } else if self.web.plan.is_some() {
+            Some("Lucy is choosing search terms…")
         } else if self.web.answer.is_some() {
-            Some("Answering from excerpts…")
+            Some("Lucy is answering from sources…")
         } else if self.turn.is_some() {
             Some("Streaming")
         } else {
@@ -107,7 +109,7 @@ impl Cpu {
                 *note = "".into();
                 // Even worst-case JSON escaping must fit one prompt frame.
                 let mut left = local_llm_core::cpu::HISTORY;
-                if self.web.answer.is_none() {
+                if self.web.answer.is_none() && self.web.plan.is_none() {
                     for (i, pair) in turns.iter().enumerate().rev().skip(1) {
                         if !self.complete[i] {
                             continue;
@@ -127,6 +129,7 @@ impl Cpu {
             Command::Shutdown(_) if self.closing => return,
             Command::Shutdown(_) => self.closing = true,
         }
+        let query = self.web.plan.is_some() && matches!(command, Command::Run { .. });
         let vulkan = self.vulkan && matches!(command, Command::Load { .. });
         if self
             .tx
@@ -134,6 +137,7 @@ impl Cpu {
                 command,
                 history,
                 vulkan,
+                query,
             }))
             .is_err()
         {
@@ -190,7 +194,8 @@ impl Session {
     pub fn refresh(&mut self, status: Status) {
         self.downloads.refresh(status);
         if !self.downloads.installed(self.selected)
-            && let Some(i) = (0..MODELS.len()).find(|&i| self.downloads.installed(i))
+            && let Some(i) = (0..MODELS.len())
+                .find(|&i| MODELS[i] != Model::Search && self.downloads.installed(i))
         {
             self.selected = i;
         }
@@ -257,7 +262,9 @@ impl Session {
         if self.cpu.web.pending.is_some() {
             self.cpu.cancel_search();
         } else if self.busy() && !self.cpu.blocked {
-            if self.cpu.awaiting_load()
+            if self.cpu.awaiting_load() && self.cpu.web.plan.is_some() {
+                self.cpu.web.abandon();
+            } else if self.cpu.awaiting_load()
                 && let Some((_, answer)) = self.turns.last_mut()
                 && answer.is_empty()
             {
@@ -269,15 +276,19 @@ impl Session {
 
     pub fn apply<'a>(&mut self, event: impl Into<Event<'a>>, now: Duration) {
         let out = self.core.apply(now, event);
-        if let Some(text) = out.token
-            && let Some((_, answer)) = self.turns.last_mut()
-        {
-            self.cpu
-                .web
-                .answer
-                .as_mut()
-                .unwrap_or(answer)
-                .push_str(&text);
+        if let Some(text) = out.token {
+            if let Some(plan) = self.cpu.web.plan.as_mut() {
+                if plan.proposal.len() <= local_llm_core::research::QUESTION {
+                    plan.proposal.push_str(&text);
+                }
+            } else if let Some((_, answer)) = self.turns.last_mut() {
+                self.cpu
+                    .web
+                    .answer
+                    .as_mut()
+                    .unwrap_or(answer)
+                    .push_str(&text);
+            }
         }
         if let Some(cmd) = out.engine {
             let loading = matches!(cmd, Command::Load { .. });
@@ -329,6 +340,11 @@ impl Session {
                             reason
                         };
                         cpu.stopping = false;
+                        if cpu.web.plan.is_some() {
+                            self.apply(Event::Worker(g, Worker::Finished { turn }), now);
+                            self.planned(reason);
+                            return;
+                        }
                         let index = self.turns.len().saturating_sub(1);
                         let raw = cpu.web.answer.take();
                         if let Some((_, answer)) = self.turns.last_mut() {
@@ -336,7 +352,10 @@ impl Session {
                                 && let Some(hits) = cpu.web.sources_for(index)
                                 && matches!(reason, Finish::Complete | Finish::Limit)
                             {
-                                *answer = search::citations(raw, hits.len());
+                                *answer = local_llm_core::research::citations(raw, hits.len())
+                                    .unwrap_or_else(|| {
+                                        "Lucy did not cite a source. See the results below.".into()
+                                    });
                             }
                             let suffix = match reason {
                                 Finish::Complete if !answer.trim().is_empty() => "",
@@ -379,9 +398,14 @@ impl Session {
             }
             Notice::Exited(g, failed) if cpu.generation == Some(g) => {
                 self.loaded = None;
-                if cpu.web.pending.is_some() {
-                    cpu.web.restore = cpu.web.pending.take();
-                    self.note = "Search interrupted. Review the query again.".into();
+                // A normal switch first reaps the old model. Keep a queued
+                // plan only until Lucy starts loading.
+                if cpu.web.pending.is_some()
+                    || (cpu.web.plan.is_some()
+                        && (cpu.loading.is_some() || cpu.turn.is_some() || !cpu.closing))
+                {
+                    cpu.web.abandon();
+                    self.note = "Search interrupted. Send again when ready.".into();
                 }
                 cpu.web.answer = None;
                 cpu.generation = None;
@@ -435,8 +459,8 @@ pub fn connect(ctx: egui::Context, start: Instant) -> io::Result<Arc<Mutex<Sessi
             if s.closed {
                 return;
             }
-            let buffered =
-                matches!(report, Notice::Worker(_, Reply::Text(..))) && s.cpu.web.answer.is_some();
+            let buffered = matches!(report, Notice::Worker(_, Reply::Text(..)))
+                && (s.cpu.web.answer.is_some() || s.cpu.web.plan.is_some());
             match report {
                 Notice::Inventory(status) => s.refresh(status),
                 _ => s.notice(report, start.elapsed()),

@@ -1,11 +1,11 @@
-//! While Lucy is idle, authorize one isolated transfer. The inference pipe
-//! cannot submit, edit or repeat a request. No helper survives a completed job.
+//! One Lucy turn permits one search and a bounded read of its results.
+//! The first process must exit before a fresh worker can receive those URLs.
 use super::{End, Session, Signal};
 use local_llm_core::{
     Action, Event, Id, NetworkCommand, Review, Transfer,
     cpu::{Attempt, Notice, send},
     downloads::{JOB_FRAME, Operation, Request},
-    search::{Failure, Outcome, Report, Spec, TIMEOUT},
+    search::{self, Failure, Outcome, Report, Source, Spec, TIMEOUT, Targets},
     wire::{self, Message},
 };
 use sandbox::{Result, Role};
@@ -14,6 +14,43 @@ use std::{
     sync::{atomic::Ordering, mpsc::RecvTimeoutError},
     time::{Duration, Instant},
 };
+
+#[derive(Clone, Copy)]
+struct Turn {
+    generation: Id,
+    attempt: Attempt,
+    id: Id,
+    serial: u64,
+    start: Instant,
+}
+
+fn readable(hits: &[Source]) -> impl Iterator<Item = &Source> {
+    hits.iter()
+        .filter(|hit| search::article(&hit.url).is_some())
+        .take(search::PAGES)
+}
+
+fn enrich(mut hits: Vec<Source>, pages: Outcome) -> Outcome {
+    let pages = match pages {
+        Ok(pages) => pages,
+        // All page requests were blocked, unsupported or had no readable text.
+        Err(Failure::Empty) => return Ok(hits),
+        Err(error) => return Err(error),
+    };
+    // A reader can only supply text for an exact requested URL. Titles, order
+    // and citation links always come from the initial search.
+    for page in pages {
+        if !page.read || !readable(&hits).any(|hit| hit.url == page.url) {
+            return Err(Failure::Invalid);
+        }
+        let Some(hit) = hits.iter_mut().find(|h| h.url == page.url) else {
+            return Err(Failure::Invalid);
+        };
+        hit.read = true;
+        hit.snippet = page.snippet;
+    }
+    Ok(hits)
+}
 
 impl Session<'_> {
     pub(super) fn search(
@@ -47,6 +84,61 @@ impl Session<'_> {
         let Review::Search(spec) = job.review else {
             return Err("wrong transfer");
         };
+        let turn = Turn {
+            generation,
+            attempt,
+            id,
+            serial,
+            start,
+        };
+        let (result, mut end) = self.stage(turn, &Operation::Search(id, spec))?;
+        let mut outcome = match result {
+            Ok(hits) if hits.iter().any(|hit| hit.read) => Err(Failure::Invalid),
+            Ok(hits) if readable(&hits).next().is_some() && end.is_none() => {
+                let targets: Targets = {
+                    let mut links = readable(&hits);
+                    std::array::from_fn(|_| links.next().map(|hit| hit.url.clone()))
+                };
+                let (pages, reason) = self.stage(turn, &Operation::Read(id, targets))?;
+                end = reason;
+                enrich(hits, pages)
+            }
+            other => other,
+        };
+        let report = if outcome.is_ok() {
+            Transfer::Complete
+        } else {
+            Transfer::Failed
+        };
+        let _ = self
+            .core
+            .apply(start.elapsed(), Event::Transfer(id, report));
+        let _ = self.core.apply(start.elapsed(), Event::HelperExited(id));
+        if self.approvals.search.load(Ordering::Acquire) != serial {
+            outcome = Err(Failure::Cancelled);
+        } else if start.elapsed() >= TIMEOUT {
+            outcome = Err(Failure::Timeout);
+        }
+        if end.is_none() {
+            reply(self, outcome)?;
+        }
+        Ok(end)
+    }
+
+    fn stage(&mut self, turn: Turn, operation: &Operation) -> Result<(Outcome, Option<End>)> {
+        let Turn {
+            generation,
+            attempt,
+            id,
+            serial,
+            start,
+        } = turn;
+        if self.approvals.search.load(Ordering::Acquire) != serial {
+            return Ok((Err(Failure::Cancelled), None));
+        }
+        if start.elapsed() >= TIMEOUT {
+            return Ok((Err(Failure::Timeout), None));
+        }
         let (input, mut approval) = io::pipe().map_err(|_| "search input")?;
         let (mut reader, output) = io::pipe().map_err(|_| "search output")?;
         let exit_pipe = reader.try_clone().map_err(|_| "search exit")?;
@@ -76,13 +168,7 @@ impl Session<'_> {
             Err(Failure::Cancelled)
         } else if start.elapsed() >= TIMEOUT {
             Err(Failure::Timeout)
-        } else if send(
-            &mut approval,
-            &Operation::Search(id, spec),
-            &mut [0; JOB_FRAME],
-        )
-        .is_err()
-        {
+        } else if send(&mut approval, operation, &mut [0; JOB_FRAME]).is_err() {
             Err(Failure::Network)
         } else {
             drop(approval);
@@ -134,15 +220,6 @@ impl Session<'_> {
             self.portal.terminate(pid)?;
         }
         let status = self.portal.reap_worker(pid, &exit_pipe)?;
-        let report = if outcome.is_ok() {
-            Transfer::Complete
-        } else {
-            Transfer::Failed
-        };
-        let _ = self
-            .core
-            .apply(start.elapsed(), Event::Transfer(id, report));
-        let _ = self.core.apply(start.elapsed(), Event::HelperExited(id));
         if self.approvals.search.load(Ordering::Acquire) != serial {
             outcome = Err(Failure::Cancelled);
         } else if start.elapsed() >= TIMEOUT {
@@ -150,9 +227,29 @@ impl Session<'_> {
         } else if status != 0 && outcome.is_ok() {
             outcome = Err(Failure::Network);
         }
-        if end.is_none() {
-            reply(self, outcome)?;
-        }
-        Ok(end)
+        Ok((outcome, end))
     }
+}
+
+#[test]
+fn reader_cannot_substitute_another_url_or_title() {
+    let source = |url: &str, read| Source {
+        title: if read { "Substitute" } else { "Original" }.into(),
+        url: url.into(),
+        snippet: if read { "Body" } else { "Excerpt" }.into(),
+        read,
+    };
+    let candidates = || {
+        vec![
+            source("https://news.org/a", false),
+            source("https://source.example/", false),
+        ]
+    };
+    assert_eq!(readable(&candidates()).count(), 1);
+    let merged = enrich(candidates(), Ok(vec![source("https://news.org/a", true)])).unwrap();
+    assert!(merged[0].read && !merged[1].read);
+    assert_eq!(merged[0].title, "Original");
+    assert_eq!(merged[0].snippet, "Body");
+    assert!(enrich(candidates(), Ok(vec![source("https://news.org/b", true)])).is_err());
+    assert!(enrich(candidates(), Err(Failure::Cancelled)).is_err());
 }

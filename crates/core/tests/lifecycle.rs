@@ -186,7 +186,7 @@ fn approvals_are_single_use_and_expire_even_if_completion_wins_the_race() {
     );
     assert!(s.idle_timer().is_none());
     let timer = s.transfer_timer().unwrap();
-    assert_eq!(timer.at, sec(16));
+    assert_eq!(timer.at, sec(26));
     assert_eq!(
         s.apply(sec(2), Action::Approve(current)),
         Effects::default()
@@ -195,18 +195,18 @@ fn approvals_are_single_use_and_expire_even_if_completion_wins_the_race() {
         s.apply(sec(2), Event::Worker(engine, token(current))),
         Effects::default()
     );
-    let late = s.apply(sec(16), Event::Transfer(current, Transfer::Complete));
+    let late = s.apply(sec(26), Event::Transfer(current, Transfer::Complete));
     assert_eq!(late.fault, Some(Fault::Expired));
     assert_eq!(late.network, Some(NetworkCommand::Terminate(current)));
     assert!(s.review(download()).is_err());
-    assert_eq!(s.apply(sec(17), timer), Effects::default());
-    let _ = s.apply(sec(17), Event::HelperExited(current));
-    assert_eq!(s.idle_timer().unwrap().at, sec(136));
+    assert_eq!(s.apply(sec(27), timer), Effects::default());
+    let _ = s.apply(sec(27), Event::HelperExited(current));
+    assert_eq!(s.idle_timer().unwrap().at, sec(146));
     let second = s.review(search()).unwrap();
-    let _ = s.apply(sec(18), Action::Approve(second));
+    let _ = s.apply(sec(28), Action::Approve(second));
     let timeout = s.transfer_timer().unwrap();
     assert_eq!(
-        s.apply(sec(33), timeout).network,
+        s.apply(sec(53), timeout).network,
         Some(NetworkCommand::Terminate(second))
     );
 }

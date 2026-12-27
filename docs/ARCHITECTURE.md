@@ -13,7 +13,8 @@ flowchart TD
     S -->|One approved job| N["Transfer helper · temporary"]
     N -->|Bounded bytes or snippets| S
     N -->|Download| H["Hugging Face"]
-    N -->|Search| X["Built-in engines or one SearXNG endpoint"]
+    N -->|Search| X["Engines, news feeds or one SearXNG endpoint"]
+    N -->|Read| P["Up to three HTTPS results"]
     S --> D[("Private app storage")]
 ```
 
@@ -35,7 +36,7 @@ The supervisor is trusted. It sees user actions, prompts and returned bytes in t
 | `crates/ui` | eframe/egui views, input, focus and rendering |
 | `crates/inference` | Token loop, templates, worker lifecycle, CPU/Vulkan selection |
 | `crates/engine-sys` | Pinned C ABI bindings and safe ownership boundary |
-| `crates/transfer` | One-purpose HTTPS download or approved search |
+| `crates/transfer` | One download, search or bounded page batch |
 | `packaging/` | Flatpak manifest, desktop files, icons and offline sources |
 | `tests/` | Small fixtures, installed probes and release checks |
 
@@ -76,7 +77,7 @@ The **120-second rule applies to every preset**, including Large. Continuous run
 | Start or restore without a model | Stay unloaded. Restore chat and selection only. |
 | Explicit Load or Send | Invalidate a stale deadline. Load if needed, then run the requested work. |
 | Background while ready and idle | Arm a single deadline for now + 120 seconds. Repeated background events keep the original deadline. |
-| Background while loading, generating or processing a search turn | Allow the work to finish or be stopped. Arm only once idle. An unconfirmed query preview is idle. |
+| Background while loading, generating or processing a search turn | Allow the work to finish or be stopped. Arm only once idle. |
 | Focus returns before expiry | Cancel the deadline. No new inference or network operation. |
 | Deadline fires | Recheck background, idle, generation and timer ID. Send shutdown once. Ignore stale events. |
 | Return while unloading | Finish teardown. A new explicit request may wait until the old process exits. |
@@ -93,9 +94,9 @@ Start with [eframe's logic hook](https://docs.rs/eframe/latest/eframe/trait.App.
 
 ## Search boundary
 
-The offline UI holds the question and editable query separately. **Search once** submits the displayed query and provider selection with the worker generation and an increasing approval serial. The supervisor checks the serial, idle worker identity and offline policy before consuming the matching core job. A cancellation flag invalidates the serial even during a blocking portal spawn. Search shares the transfer slot with downloads and gets fresh pipes, a 2 KiB maximum job frame and one 16 KiB result frame. The supervisor checks the job ID and source fields, then requires EOF and a successful portal exit before returning excerpts.
+In Lucy’s online mode, Send starts one 32-token local query pass without chat history. The UI validates the suggested words against the current question. It submits a bounded search request with an increasing serial and the worker generation. The supervisor requires idle verified Lucy, checks the serial and offline policy, and consumes one grant. After confirming search helper exit and EOF it may start one fresh transfer worker with up to three HTTPS results. Both stages share the deadline and cancellation serial. Each gets fresh pipes, a job frame up to 4 KiB and a result frame up to 16 KiB. The UI cannot submit a read operation.
 
-The UI builds the source table independently of generated text. Only the current question and byte-budgeted excerpts enter the offline generation request. The UI buffers this answer until it can check split citation IDs without redrawing per token. Excerpts are dropped after building the prompt. Search turns stay visible and are omitted from later inference history.
+Only vetted text for the selected URLs can replace snippets. The UI builds citation links independently, constructs the prompt from this question and bounded source text, then buffers the answer to check split citation IDs. Online turns stay visible and are omitted from later inference history. Failed searches restore the draft without automatic retry.
 
 ## Session and transfer control
 

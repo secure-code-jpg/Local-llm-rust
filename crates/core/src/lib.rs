@@ -4,6 +4,7 @@
 pub mod cpu;
 pub mod downloads;
 mod network;
+pub mod research;
 pub mod search;
 pub mod wire;
 
@@ -180,8 +181,8 @@ impl State {
         self.quitting && self.engine.is_none() && !self.network.busy()
     }
 
-    /// Stage a supervisor-validated immutable snapshot for display. Editing
-    /// replaces the previous review. Only a subsequent UI approval can start it.
+    /// Freeze the parameters for this user action. The adapter must recheck
+    /// revocation before dispatching on a fresh pipe.
     pub fn review(&mut self, review: Review) -> Result<Id, Fault> {
         self.network.discard_review();
         if self.quitting || self.deleting.is_some() || !review.valid() {

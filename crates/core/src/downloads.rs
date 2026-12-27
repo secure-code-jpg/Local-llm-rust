@@ -10,7 +10,7 @@ pub const MODELS: [Model; 4] = [Model::Fast, Model::Search, Model::Medium, Model
 
 /// Every frame must fit in one atomic Linux pipe write, including its prefix.
 pub const FRAME: usize = 1024;
-pub const JOB_FRAME: usize = 2048;
+pub const JOB_FRAME: usize = 4096;
 
 pub fn send(mut target: impl Write, message: &impl Message) -> io::Result<()> {
     let mut buffer = [0; FRAME];
@@ -94,6 +94,8 @@ pub struct Download {
 pub enum Operation {
     Download(Download),
     Search(crate::Id, crate::search::Spec),
+    // Supervisor to a fresh transfer worker only. No UI or inference variant.
+    Read(crate::Id, crate::search::Targets),
 }
 impl Message for Operation {
     const DIRECTION: Direction = Direction::ToTransfer;

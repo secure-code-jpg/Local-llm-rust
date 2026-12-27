@@ -35,7 +35,13 @@ struct Decoder<'a> {
 }
 
 impl Decoder<'_> {
-    fn run(&mut self, turn: Id, question: &str, history: &[(String, String)]) -> Result<Finish> {
+    fn run(
+        &mut self,
+        turn: Id,
+        question: &str,
+        history: &[(String, String)],
+        query: bool,
+    ) -> Result<Finish> {
         let (n, trimmed) = match prompt(
             &mut self.tokens,
             self.model.thinking,
@@ -54,7 +60,14 @@ impl Decoder<'_> {
         let mut visible = Visible::new(self.model.thinking);
         let mut piece = [0u8; 4096];
         let mut remaining = ANSWER;
-        for index in 0..self.model.max_new_tokens {
+        let limit = if query {
+            self.model
+                .max_new_tokens
+                .min(local_llm_core::research::QUERY_TOKENS)
+        } else {
+            self.model.max_new_tokens
+        };
+        for index in 0..limit {
             if self.stop.load(Ordering::Relaxed) {
                 return Ok(Finish::Stopped);
             }
@@ -75,7 +88,7 @@ impl Decoder<'_> {
             if let Err(reason) = status {
                 return Ok(reason);
             }
-            if index + 1 < self.model.max_new_tokens {
+            if index + 1 < limit {
                 self.engine.decode(&[token])?;
             }
         }
@@ -135,7 +148,7 @@ fn run(role: Role) -> Result<()> {
                 } if g == generation => {
                     active = Some(turn);
                     cancel.store(false, Ordering::Relaxed);
-                    if tx.try_send((turn, prompt, req.history)).is_err() {
+                    if tx.try_send((turn, prompt, req.history, req.query)).is_err() {
                         break;
                     }
                 }
@@ -180,8 +193,8 @@ fn run(role: Role) -> Result<()> {
         layers,
         context: model.context_tokens,
     }))?;
-    for (turn, question, history) in rx {
-        let outcome = decoder.run(turn, &question, &history);
+    for (turn, question, history, query) in rx {
+        let outcome = decoder.run(turn, &question, &history, query);
         let reason = if stop.load(Ordering::Relaxed) {
             Finish::Stopped
         } else {

@@ -16,6 +16,7 @@ pub const QUESTION: usize = 4096;
 pub struct Request {
     pub command: Command,
     pub vulkan: bool,
+    pub query: bool,
     #[serde(deserialize_with = "read_history")]
     pub history: Vec<(String, String)>,
 }
@@ -50,6 +51,10 @@ impl Message for Request {
     const DIRECTION: Direction = Direction::Ui;
     const MAX: usize = wire::PROMPT;
     fn valid(&self, size: usize) -> bool {
+        if self.query && (!matches!(self.command, Command::Run { .. }) || !self.history.is_empty())
+        {
+            return false;
+        }
         if self.vulkan && !matches!(self.command, Command::Load { .. }) {
             return false;
         }
@@ -86,7 +91,7 @@ impl Message for Client {
     fn valid(&self, size: usize) -> bool {
         match self {
             Self::Cpu(request) => request.valid(size),
-            Self::Search(_, _, spec) => size <= downloads::JOB_FRAME - 4 && spec.valid(),
+            Self::Search(_, _, spec) => size <= 2048 - 4 && spec.valid(),
             Self::CancelSearch(_) | Self::Background(..) | Self::Models(_) => {
                 size <= downloads::FRAME - 4
             }

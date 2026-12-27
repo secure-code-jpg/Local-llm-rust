@@ -84,9 +84,9 @@ Start with [agent instructions](AGENTS.md). Track results in [progress](PROGRESS
 
 ## 11 · Add search without giving the model network access
 
-- Implement [SearXNG setup](docs/NETWORK.md#searxng-setup), endpoint validation, local query drafting, explicit approval and one bounded search job for the displayed provider selection. Support cancellation, invalid JSON, 403, 429, timeout, empty results and missing network access.
-- Return bounded excerpts to Lucy with source IDs. Build the source list from the response in trusted code. No page follow-up, arbitrary tools, retry loop, provider fallback or background probing.
-- **Exit** when a capture from a controlled endpoint contains only the approved query and fixed parameters, and hostile results cannot trigger follow-up requests.
+- Sending an online Lucy message authorizes the [search flow](docs/NETWORK.md#search-flow). Limit the query to words from the current message. Keep the other models offline.
+- Confirm search helper exit before fetching up to three validated public HTTPS results in a separate helper. No redirects, arbitrary tools, recursive reads, retries, provider fallback or background probing.
+- **Exit** when the installed app can search, read and return a cited answer. Verify cancellation, rejected URLs and isolation with synthetic fixtures.
 
 ## 12 · Review the whole system on CPU
 

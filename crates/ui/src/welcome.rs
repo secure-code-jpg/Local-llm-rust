@@ -1,7 +1,4 @@
-use crate::{
-    downloads::NAMES,
-    live::{Session, search::QUESTION},
-};
+use crate::{downloads::NAMES, live::Session};
 use eframe::egui::{
     self, Button, Color32, Frame, Key, Modifiers, RichText, ScrollArea, TextEdit, Ui,
 };
@@ -9,7 +6,7 @@ use local_llm_core::{
     Action, Model,
     cpu::QUESTION as LIMIT,
     downloads::{MODELS, Request},
-    search::{self, Spec},
+    search,
 };
 use std::{
     sync::{Arc, Mutex},
@@ -66,13 +63,25 @@ struct Prefs {
     provider: Provider,
 }
 
+impl Prefs {
+    fn endpoint(&self) -> Option<&str> {
+        match self.provider {
+            Provider::Bundled => Some(search::BUNDLED),
+            Provider::Local => Some(search::LOCAL),
+            Provider::Custom => {
+                let raw = self.endpoint.as_str();
+                (raw != search::LOCAL && search::endpoint(raw).is_some()).then_some(raw)
+            }
+        }
+    }
+}
+
 type Shared = Arc<Mutex<Session>>;
 pub struct App {
     session: Shared,
     start: Instant,
     tab: usize,
     draft: String,
-    query: Option<String>,
     prefs: Prefs,
     confirm: bool,
     focus_editor: bool,
@@ -93,7 +102,6 @@ impl App {
             start,
             tab: 0,
             draft: String::new(),
-            query: None,
             prefs: Prefs::default(),
             confirm: false,
             focus_editor: false,
@@ -103,77 +111,18 @@ impl App {
     }
     fn navigate(&mut self, s: &mut Session, tab: usize) {
         s.downloads.dismiss();
-        self.query = None;
         self.tab = tab;
         self.confirm = false;
         self.focus_editor = tab == 0;
     }
-    fn endpoint(&self) -> Option<&str> {
-        match self.prefs.provider {
-            Provider::Bundled => Some(search::BUNDLED),
-            Provider::Local => Some(search::LOCAL),
-            Provider::Custom => {
-                let raw = self.prefs.endpoint.as_str();
-                (raw != search::LOCAL && search::endpoint(raw).is_some()).then_some(raw)
-            }
-        }
-    }
-
-    fn destination(&self, ui: &mut Ui) {
-        if self.prefs.provider == Provider::Bundled {
-            ui.label("Built-in SearXNG sends this query to both engines");
-            ui.label(search::BING);
-            ui.label(search::MWMBL);
-        } else {
-            ui.add(
-                egui::Label::new(self.endpoint().unwrap_or("Choose a server in Settings.")).wrap(),
-            );
-        }
-    }
-
-    fn review(&mut self, ui: &mut Ui, s: &mut Session, now: Duration) {
-        ScrollArea::vertical().id_salt("review").show(ui, |ui| {
-            ui.heading("Web search · Lucy");
-            hint(ui, "Only the reviewed query leaves this app. Search providers can see it and your IP address. Remove private details.");
-            let Some(query) = &mut self.query else { return };
-            let edited = ui.add(TextEdit::singleline(query).char_limit(512).desired_width(f32::INFINITY).hint_text("Enter search terms")).changed();
-            let valid = search::valid_query(query);
-            ui.strong("Exact query");
-            ui.add(egui::Label::new(query.as_str()).wrap());
-            if !valid {
-                hint(ui, "Use words and spaces, up to 512 bytes. No URLs, commands or surrounding spaces.");
-            }
-            self.destination(ui);
-            let configured = self.endpoint().is_some();
-            let ready = s.loaded == Some(Model::Search as usize) && !s.busy();
-            if !ready && !s.busy() && ui.button("Load Lucy").clicked() {
-                s.apply(Action::Load(Model::Search), now);
-            }
-            ui.horizontal_wrapped(|ui| {
-                let can = ready && !edited && valid && configured && s.downloads.status.permitted
-                    && !self.prefs.locked && s.turns.len() < 32;
-                if ui.add_enabled(can, primary("Search once")).clicked() && can
-                    && let Some(query) = self.query.take()
-                    && let Some(endpoint) = self.endpoint() {
-                    s.cpu.search(Spec { endpoint: endpoint.to_owned(), query }, &mut self.draft);
-                    s.note = "".into();
-                }
-                if ui.button("Cancel").clicked() {
-                    self.query = None;
-                    if s.busy() { s.stop(now); }
-                }
-            });
-        });
+    fn online(&self, s: &Session) -> bool {
+        MODELS[s.selected] == Model::Search && !self.prefs.locked && s.downloads.status.permitted
     }
 
     fn chat(&mut self, ui: &mut Ui, s: &mut Session, now: Duration) {
-        if self.query.is_some() {
-            self.review(ui, s, now);
-            return;
-        }
-        if s.cpu.web.pending.is_some() {
-            ui.heading("Waiting for SearXNG");
-            if ui.button("Cancel search · Esc").clicked() {
+        if s.cpu.web.preparing() {
+            ui.heading(s.status());
+            if ui.button("Stop  ·  Esc").clicked() {
                 s.stop(now);
             }
             return;
@@ -222,10 +171,26 @@ impl App {
             });
         }
         let ready = s.downloads.installed(s.selected);
+        let online = self.online(s);
         egui::Panel::bottom("compose")
             .resizable(false)
             .frame(card())
             .show(ui, |ui| {
+                if online {
+                    match self.prefs.provider {
+                        Provider::Bundled => hint(ui, "Lucy sends search terms to Bing and Mwmbl or checks BBC and Guardian headlines. She reads up to 3 public pages. Keep private details out."),
+                        _ => {
+                            hint(ui, "Lucy sends search terms to your SearXNG server and reads up to 3 public pages. Keep private details out.");
+                            hint(ui, self.prefs.endpoint().unwrap_or("Choose a valid server in Settings."));
+                        }
+                    }
+                } else if MODELS[s.selected] == Model::Search {
+                    hint(ui, if self.prefs.locked {
+                        "Lucy is offline. Turn off Lock offline in Settings to search."
+                    } else {
+                        "Lucy is offline. Flatpak network access is disabled."
+                    });
+                }
                 let editor = egui::Id::unique("draft");
                 let focused = ui.ctx().memory(|m| m.has_focus(editor));
                 // consume_key also matches extra Shift/Alt modifiers.
@@ -271,40 +236,18 @@ impl App {
                             self.navigate(s, 1);
                         }
                     } else {
-                        let can = !self.confirm && s.can_send(&self.draft);
-                        let label = if MODELS[s.selected] == Model::Search {
-                            "Send locally"
-                        } else {
-                            "Send"
-                        };
-                        if (ui.add_enabled(can, primary(label)).clicked() || enter)
-                            && can
-                            && s.send(&mut self.draft, now)
-                        {
-                            response.request_focus();
-                        }
-                        if MODELS[s.selected] == Model::Search {
-                            if !s.downloads.status.permitted {
-                                hint(ui, "Web search unavailable without Flatpak network access.");
-                            } else if self.prefs.locked || self.endpoint().is_none() {
-                                if ui.button("Web search settings").clicked() {
-                                    self.navigate(s, 2);
+                        let can = !self.confirm && s.can_send(&self.draft)
+                            && (!online || self.prefs.endpoint().is_some());
+                        let label = if online { "Send online" } else { "Send" };
+                        if (ui.add_enabled(can, primary(label)).clicked() || enter) && can {
+                            if online {
+                                if let Some(endpoint) = self.prefs.endpoint() {
+                                    s.ask_lucy(&mut self.draft, endpoint, now);
                                 }
-                            } else if self.draft.len() > QUESTION {
-                                hint(ui, "Web search questions can be up to 2,048 bytes.");
-                            } else if ui
-                                .add_enabled(can && !enter, Button::new("Web search…"))
-                                .clicked()
-                            {
-                                self.query = Some(if search::valid_query(&self.draft) {
-                                    self.draft.clone()
-                                } else {
-                                    String::new()
-                                });
-                                if s.loaded != Some(s.selected) {
-                                    s.apply(Action::Load(Model::Search), now);
-                                }
+                            } else {
+                                s.send(&mut self.draft, now);
                             }
+                            response.request_focus();
                         }
                     }
                     hint(
@@ -315,6 +258,8 @@ impl App {
                             "Shorten to 4,096 bytes."
                         } else if !ready {
                             "Ctrl+2 opens Models"
+                        } else if online {
+                            "Enter sends online   /   Shift+Enter adds a line"
                         } else {
                             "Enter sends locally   /   Shift+Enter adds a line"
                         },
@@ -329,7 +274,10 @@ impl App {
                 if s.turns.is_empty() {
                     ui.add_space(28.0);
                     ui.vertical_centered(|ui| {
-                        if ready {
+                        if online && ready {
+                            ui.heading("Ask Lucy");
+                            hint(ui, "Try “What are today’s top headlines?”");
+                        } else if ready {
                             ui.heading("Start a local chat");
                             hint(ui, "Chats stay in this session.");
                         } else {
@@ -354,7 +302,7 @@ impl App {
                         .selectable(true),
                     );
                     if let Some(hits) = s.cpu.web.sources_for(i) {
-                        ui.strong("Sources · excerpts only");
+                        ui.strong("Sources");
                         for hit in hits {
                             ui.add(egui::Label::new(hit.label.as_str()).wrap());
                             ui.add(egui::Label::new(hit.url.as_str()).wrap().selectable(true));
@@ -424,7 +372,7 @@ impl App {
     }
     fn web_settings(&mut self, ui: &mut Ui, s: &Session) {
         ui.strong("Web search");
-        ui.add_enabled_ui(s.cpu.web.pending.is_none(), |ui| {
+        ui.add_enabled_ui(!s.cpu.web.preparing(), |ui| {
             ui.radio_value(
                 &mut self.prefs.provider,
                 Provider::Bundled,
@@ -445,12 +393,12 @@ impl App {
             ui,
             match self.prefs.provider {
                 Provider::Bundled => {
-                    "No setup required. Each approved query goes to both engines. SearXNG ranks their results locally."
+                    "SearXNG ranks results locally. For general headlines Lucy checks the BBC and Guardian world feeds without sending your question."
                 }
                 Provider::Local => {
                     "Requires your own SearXNG server on port 8888 with JSON enabled."
                 }
-                Provider::Custom if self.endpoint().is_none() => {
+                Provider::Custom if self.prefs.endpoint().is_none() => {
                     "Enter an HTTPS SearXNG address ending in /search."
                 }
                 Provider::Custom => {
@@ -460,7 +408,7 @@ impl App {
         );
         hint(
             ui,
-            "In Chat, choose Search (Lucy), type a question, select Web search… and review it before Search once. Enter sends locally.",
+            "Choose Search in Chat and ask a question. Lucy selects terms from that message and reads up to three public HTTPS results. Providers and sites can see your IP. Lock offline disables this.",
         );
     }
 
@@ -501,8 +449,8 @@ impl App {
             .checkbox(&mut self.prefs.locked, "Lock offline")
             .changed()
         {
-            if self.prefs.locked && s.cpu.web.pending.is_some() {
-                s.cpu.cancel_search();
+            if self.prefs.locked && s.cpu.web.preparing() {
+                s.stop(now);
             }
             s.downloads.request(Request::Lock(self.prefs.locked));
         }
@@ -550,11 +498,7 @@ impl App {
             .ctx()
             .input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
-            if self.query.take().is_some() {
-                if s.busy() {
-                    s.stop(now);
-                }
-            } else if s.downloads.dismiss() || self.confirm {
+            if s.downloads.dismiss() || self.confirm {
                 self.confirm = false;
             } else if s.downloads.busy() {
                 s.downloads.cancel();
@@ -583,15 +527,13 @@ impl App {
                 });
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
-                        RichText::new(
-                            if s.cpu.web.pending.is_some() || s.cpu.web.answer.is_some() {
-                                "Web search"
-                            } else if self.prefs.locked || !s.downloads.status.permitted {
-                                "Local only"
-                            } else {
-                                "Local chat"
-                            },
-                        )
+                        RichText::new(if self.online(&s) || s.cpu.web.preparing() {
+                            "Lucy · online"
+                        } else if self.prefs.locked || !s.downloads.status.permitted {
+                            "Local only"
+                        } else {
+                            "Local chat"
+                        })
                         .color(MINT),
                     );
                     if let Some(p) = s.cpu.placement {
@@ -622,9 +564,6 @@ impl App {
                 });
                 if !s.note.is_empty() {
                     ui.colored_label(Color32::from_rgb(255, 198, 123), s.note.as_ref());
-                }
-                if s.cpu.web.pending.is_some() {
-                    self.destination(ui);
                 }
                 s.downloads.banner(ui);
             });

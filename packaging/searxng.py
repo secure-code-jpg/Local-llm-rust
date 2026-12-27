@@ -38,6 +38,7 @@ def stage(source, dest):
         (sx / folder).mkdir()
         (sx / folder / ".empty").touch()
     shutil.copyfile(Path(__file__).with_name("local_search.py"), dest / "local_search.py")
+    shutil.copyfile(Path(__file__).with_name("local_pages.py"), dest / "local_pages.py")
     for module in (
         "__init__ _settings settings_loader settings_defaults exceptions brand sxng_locales "
         "sqlitedb cache utils locales extended_types openmetrics wikidata wikidata_units weather"

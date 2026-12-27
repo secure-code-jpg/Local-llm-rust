@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
       search_fixture:
-        description: "Download Lucy and run one public test query through bundled SearXNG (Bing and Mwmbl)"
+        description: "Test Lucy with a public query, live BBC and Guardian headlines, page reads and citations"
         type: boolean
         default: false
       fast_fixture:

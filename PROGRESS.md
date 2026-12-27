@@ -2,6 +2,13 @@
 
 **4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. Intel Vulkan is preferred by default with CPU fallback. Physical hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Chat requires an installed model. Keyboard and idle behavior on Sway still need confirmation.
 
+## Step 11 · Automatic Lucy search and page reading
+
+- **Changed.** Enter and Send online in Lucy chat start one private 32-token query plan, one search and up to three public HTTPS page reads. Only words from this question can reach search engines. General world headlines use same-day UTC items from the BBC and Guardian. Display page and excerpt status with checked citation numbers. No previous chat enters either model pass.
+- **Isolation.** Keep all inference workers offline. Confirm the search worker has exited before starting the reader. Check each target and its resolved addresses, enforce a shared 25-second deadline, seal networking before parsing, and refuse redirects or recursive loads. Reuse the bundled lxml dependency. No new grants.
+- **Local checks.** Targeted UI, core, supervisor and transfer tests, strict Clippy including inference and proof targets, and the separate sealed parser test passed. The UI test covers planning cancellation, a late response, private history and split citations.
+- **Next.** Run the installed Flatpak check with live search, dated pages and a cited answer. Verify Intel placement and the interactive desktop separately.
+
 ## Steps 08 and 11 · Intel Vulkan preference and built-in SearXNG
 
 - **Changed.** Request Intel Vulkan on the first load by default, retain the CPU control and keep verified worker exit before fallback. The status shows placement independently of the preference.

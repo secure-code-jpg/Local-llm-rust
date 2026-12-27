@@ -37,6 +37,7 @@ fn main() -> io::Result<()> {
                 command,
                 vulkan: false,
                 history: Vec::new(),
+                query: false,
             }),
             &mut scratch,
         )

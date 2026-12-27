@@ -137,6 +137,16 @@ fn fetch(
     output.flush().map_err(|_| ())
 }
 
+fn report(id: local_llm_core::Id, result: local_llm_core::search::Outcome) -> Result<(), ()> {
+    use local_llm_core::search::Report;
+    local_llm_core::cpu::send(
+        &mut io::stdout().lock(),
+        &Report(id, result),
+        &mut [0; Report::MAX + 4],
+    )
+    .map_err(|_| ())
+}
+
 fn run() -> Result<(), ()> {
     sandbox::enter(Role::Transfer)
         .and_then(|()| sandbox::context(Role::Transfer))
@@ -144,15 +154,8 @@ fn run() -> Result<(), ()> {
     let job =
         match wire::read::<Operation>(io::stdin().lock(), &mut [0; JOB_FRAME]).map_err(|_| ())? {
             Operation::Download(job) => job,
-            Operation::Search(id, spec) => {
-                let report = local_llm_core::search::Report(id, search::run(spec));
-                return local_llm_core::cpu::send(
-                    &mut io::stdout().lock(),
-                    &report,
-                    &mut [0; local_llm_core::search::Report::MAX + 4],
-                )
-                .map_err(|_| ());
-            }
+            Operation::Search(id, spec) => return report(id, search::run(spec)),
+            Operation::Read(id, targets) => return report(id, search::read(targets)),
         };
     let agent = destination::agent();
     fetch(

@@ -4,6 +4,7 @@ use local_llm_core::{
     Action, Command, Event, Model, State, Worker,
     cpu::{Client, Finish, Notice, Reply, Request, send},
     downloads::{Local, Request as ModelRequest},
+    research,
     search::{BUNDLED, LOCAL, Spec},
     wire,
 };
@@ -63,6 +64,7 @@ fn main() -> io::Result<()> {
             command: Command::Load { generation, model },
             vulkan: model == Model::Search,
             history: Vec::new(),
+            query: false,
         }))?;
         match read()? {
             Notice::Worker(id, Reply::Ready(p)) if id == generation => {
@@ -80,6 +82,8 @@ fn main() -> io::Result<()> {
             _ => return Err(io::Error::other("missing ready")),
         }
         let _ = state.apply(now, Event::Worker(generation, Worker::Ready));
+        let mut prompt = "Reply with the number 4.".to_string();
+        let mut source_count = 0;
         if model == Model::Search {
             write(Client::Search(
                 generation,
@@ -112,8 +116,9 @@ fn main() -> io::Result<()> {
                 match read()? {
                     Notice::Search(2, Ok(hits)) if !hits.is_empty() => {
                         eprintln!(
-                            "Lucy received {} bundled results in {} ms",
+                            "Lucy received {} bundled results and {} pages in {} ms",
                             hits.len(),
+                            hits.iter().filter(|h| h.read).count(),
                             started.elapsed().as_millis()
                         );
                     }
@@ -123,18 +128,73 @@ fn main() -> io::Result<()> {
                     }
                     _ => return Err(io::Error::other("missing bundled results")),
                 }
+                let started = Instant::now();
+                let question = "What are today's top world news headlines?";
+                let command = state
+                    .apply(
+                        now,
+                        Action::Send {
+                            model,
+                            prompt: research::plan(question)
+                                .ok_or(io::Error::other("planning failed"))?,
+                        },
+                    )
+                    .engine
+                    .ok_or(io::Error::other("plan refused"))?;
+                write(Client::Cpu(Request {
+                    command,
+                    vulkan: false,
+                    query: true,
+                    history: Vec::new(),
+                }))?;
+                let mut terms = String::new();
+                loop {
+                    match read()? {
+                        Notice::Worker(id, Reply::Text(_, text)) if id == generation => {
+                            if terms.len() <= research::QUESTION {
+                                terms.push_str(&text);
+                            }
+                        }
+                        Notice::Worker(id, Reply::Done(turn, Finish::Complete | Finish::Limit))
+                            if id == generation =>
+                        {
+                            let _ = state.apply(now, Event::Worker(id, Worker::Finished { turn }));
+                            break;
+                        }
+                        _ => return Err(io::Error::other("planning interrupted")),
+                    }
+                }
+                let spec = research::request(BUNDLED.into(), question, &terms)
+                    .ok_or(io::Error::other("no query"))?;
+                eprintln!(
+                    "Checked Search plan ms={} selected={}",
+                    started.elapsed().as_millis(),
+                    spec.query.eq_ignore_ascii_case(terms.trim())
+                );
+                write(Client::Search(generation, 3, spec))?;
+                match read()? {
+                    Notice::Search(3, Ok(hits)) => {
+                        let pages = hits.iter().filter(|hit| hit.read).count();
+                        eprintln!(
+                            "Lucy received {} headlines and {pages} pages in {} ms",
+                            hits.len(),
+                            started.elapsed().as_millis()
+                        );
+                        if pages == 0 || !hits.iter().all(|h| h.title.contains(" UTC ")) {
+                            return Err(io::Error::other("no dated page"));
+                        }
+                        source_count = hits.len();
+                        prompt = research::evidence(question, &hits);
+                    }
+                    Notice::Search(3, Err(reason)) => {
+                        eprintln!("Checked Search news request failed {reason:?}");
+                        return Err(io::Error::other("news failed"));
+                    }
+                    _ => return Err(io::Error::other("missing news")),
+                }
             }
         }
-        let Some(command) = state
-            .apply(
-                now,
-                Action::Send {
-                    model,
-                    prompt: "Reply with the number 4.".into(),
-                },
-            )
-            .engine
-        else {
+        let Some(command) = state.apply(now, Action::Send { model, prompt }).engine else {
             return Err(io::Error::other("run refused"));
         };
         let mut cpu = |command| {
@@ -142,14 +202,22 @@ fn main() -> io::Result<()> {
                 command,
                 vulkan: false,
                 history: Vec::new(),
+                query: false,
             }))
         };
         let started = Instant::now();
         cpu(command)?;
         let mut visible = false;
+        let mut answer = String::new();
         loop {
             match read()? {
                 Notice::Worker(id, Reply::Text(_, text)) if id == generation => {
+                    if source_count > 0 {
+                        if answer.len() + text.len() > local_llm_core::cpu::ANSWER {
+                            return Err(io::Error::other("answer too long"));
+                        }
+                        answer.push_str(&text);
+                    }
                     if !visible && !text.trim().is_empty() {
                         visible = true;
                         eprintln!(
@@ -157,6 +225,7 @@ fn main() -> io::Result<()> {
                             started.elapsed().as_millis()
                         );
                         if model == Model::Search
+                            && source_count == 0
                             && let Some(stop) = state.apply(now, Action::Stop).engine
                         {
                             cpu(stop)?;
@@ -168,6 +237,14 @@ fn main() -> io::Result<()> {
                         "Checked {model:?} finish {finish:?} ms={}",
                         started.elapsed().as_millis()
                     );
+                    if source_count > 0 {
+                        let cited = research::citations(&answer, source_count)
+                            .is_some_and(|a| a.len() > 32);
+                        eprintln!("Checked Search cited={cited} bytes={}", answer.len());
+                        if !cited {
+                            return Err(io::Error::other("no cited answer"));
+                        }
+                    }
                     if !visible
                         || !(finish == Finish::Complete
                             || (model == Model::Search && finish == Finish::Stopped))
