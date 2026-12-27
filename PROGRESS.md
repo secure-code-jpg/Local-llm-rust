@@ -2,6 +2,13 @@
 
 **4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Chat requires an installed model. Keyboard and idle behavior on Sway still need confirmation.
 
+## Step 07 · Visible answers from Large
+
+- **Installed.** The [standard Flatpak](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52109208606) passed. The [first installed model check](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52109207225) verified both downloads. Lucy fell back to CPU, received one local result, produced text and unloaded. Large loaded on CPU with the full 8,192-token context. The check failed before confirming a reply and teardown. That run did not distinguish a timeout from an empty reply or an unconfirmed exit.
+- **Changed.** Use the direct answer template for Large as for the smaller Qwen models. Preserve weights, context and output limits. Explain expiry of the 10-minute reply window separately from load and memory errors. Record aggregate stage timings and finish codes in the opt-in test, require a complete visible Large answer and confirm unload.
+- **Search.** The Rust transfer worker received five usable results through a local official SearXNG container configured with the test environment’s trusted certificates. With the service stopped it reported an unreachable local endpoint. No app permission or trust setting changed.
+- **Next.** Repeat the installed model test and compare time to first visible text. Intel hardware remains unverified.
+
 ## Steps 07–11 · Loading Large, switching acceleration and using Lucy
 
 - **Changed.** Hidden cgroup counters previously capped loads below the size of the Large weights. Use at most half of physical memory when the hierarchy is hidden. Keep the available memory reserve, staging allowance and visible process, cgroup and GPU limits. Report the estimate and usable budget or the failing load stage in the window.

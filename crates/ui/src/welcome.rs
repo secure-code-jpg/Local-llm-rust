@@ -34,7 +34,12 @@ const MODELS_INFO: [(&str, &str, &str, &str); 4] = [
         "Web search and summaries",
     ),
     ("Qwen3.5 4B", "unsloth", "2.74 GB", "Everyday chat and code"),
-    ("Qwen3.5 9B", "unsloth", "5.68 GB", "Longer reasoning tasks"),
+    (
+        "Qwen3.5 9B",
+        "unsloth",
+        "5.68 GB",
+        "Detailed answers and longer text",
+    ),
 ];
 fn card() -> Frame {
     Frame::NONE.fill(CARD).corner_radius(10).inner_margin(14)

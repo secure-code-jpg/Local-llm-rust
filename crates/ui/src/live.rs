@@ -34,6 +34,7 @@ fn load_message(reason: LoadError) -> Cow<'static, str> {
         LoadError::Context => "The engine could not create the model context or verify placement.",
         LoadError::Allocation => "The engine could not allocate the sampler or batch.",
         LoadError::Timeout => "The model did not finish loading within 3 minutes.",
+        LoadError::ReplyTimeout => "The reply exceeded 10 minutes. Try a shorter request or a smaller model.",
         LoadError::Worker => "The inference worker exited unexpectedly. Check system memory and retry.",
     }.into()
 }
@@ -342,6 +343,9 @@ impl Session {
                                 Finish::Complete => "No visible reply.",
                                 Finish::Stopped => " [Stopped]",
                                 Finish::TooLong => "Shorten the question to fit the model context.",
+                                Finish::Limit if answer.trim().is_empty() => {
+                                    "The model reached its token limit before producing a visible answer."
+                                }
                                 Finish::Limit => " [Output limit reached]",
                                 Finish::InvalidText => " [Invalid text or reserved control marker]",
                             };
@@ -387,7 +391,7 @@ impl Session {
                 cpu.stopping = false;
                 let lost_gpu = cpu.placement.take().is_some_and(|p| p.gpu_layers > 0);
                 if let Some(reason) = failed {
-                    self.note = if lost_gpu {
+                    self.note = if lost_gpu && reason == LoadError::Worker {
                         cpu.vulkan = false;
                         "Vulkan stopped. Retry on CPU when ready.".into()
                     } else {

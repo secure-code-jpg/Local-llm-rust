@@ -167,6 +167,7 @@ pub enum LoadError {
     Context,
     Allocation,
     Timeout,
+    ReplyTimeout,
     Worker,
 }
 

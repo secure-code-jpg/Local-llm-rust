@@ -42,6 +42,7 @@ enum End {
     LoadFailed(Option<u32>, LoadError),
     Closed,
     Failed,
+    ReplyTimedOut,
     Invalid,
     Quit,
 }
@@ -101,6 +102,7 @@ impl Session<'_> {
             _ if self.cancel_load.load(Ordering::Acquire) => None,
             End::LoadFailed(_, reason) => Some(reason),
             End::Failed => Some(LoadError::Worker),
+            End::ReplyTimedOut => Some(LoadError::ReplyTimeout),
             _ => None,
         };
         self.output
@@ -209,10 +211,12 @@ impl Session<'_> {
         let mut stopping = false;
         loop {
             let lost = |reason| {
-                if ready {
-                    End::Failed
-                } else {
+                if !ready {
                     End::LoadFailed(planned, reason)
+                } else if !stopping && reason == LoadError::Timeout {
+                    End::ReplyTimedOut
+                } else {
+                    End::Failed
                 }
             };
             let event = if let Some(at) = deadline {

@@ -2,12 +2,15 @@
 #![forbid(unsafe_code)]
 use local_llm_core::{
     Action, Command, Event, Model, State, Worker,
-    cpu::{Client, Notice, Reply, Request, send},
+    cpu::{Client, Finish, Notice, Reply, Request, send},
     downloads::{Local, Request as ModelRequest},
     search::{LOCAL, Spec},
     wire,
 };
-use std::{io, time::Duration};
+use std::{
+    io,
+    time::{Duration, Instant},
+};
 
 fn main() -> io::Result<()> {
     sandbox::enter(sandbox::Role::Ui)
@@ -24,6 +27,7 @@ fn main() -> io::Result<()> {
     };
     assert!(status.permitted && status.files == [Local::Absent; 4]);
     for model in [Model::Search, Model::Large] {
+        let download = Instant::now();
         write(Client::Models(ModelRequest::Download {
             revision: status.revision,
             model,
@@ -43,6 +47,11 @@ fn main() -> io::Result<()> {
                 break;
             }
         }
+        eprintln!(
+            "Checked {model:?} download ms={}",
+            download.elapsed().as_millis()
+        );
+        let load = Instant::now();
         let Some(Command::Load { generation, .. }) = state.apply(now, Action::Load(model)).engine
         else {
             return Err(io::Error::other("load refused"));
@@ -55,8 +64,10 @@ fn main() -> io::Result<()> {
         match read()? {
             Notice::Worker(id, Reply::Ready(p)) if id == generation => {
                 eprintln!(
-                    "Checked {model:?} context={} GPU layers={}",
-                    p.context, p.gpu_layers
+                    "Checked {model:?} context={} GPU layers={} load ms={}",
+                    p.context,
+                    p.gpu_layers,
+                    load.elapsed().as_millis()
                 );
             }
             Notice::Exited(_, reason) => {
@@ -105,6 +116,7 @@ fn main() -> io::Result<()> {
                 history: Vec::new(),
             }))
         };
+        let started = Instant::now();
         cpu(command)?;
         let mut visible = false;
         loop {
@@ -112,16 +124,39 @@ fn main() -> io::Result<()> {
                 Notice::Worker(id, Reply::Text(_, text)) if id == generation => {
                     if !visible && !text.trim().is_empty() {
                         visible = true;
-                        if let Some(stop) = state.apply(now, Action::Stop).engine {
+                        eprintln!(
+                            "Checked {model:?} first text ms={}",
+                            started.elapsed().as_millis()
+                        );
+                        if model == Model::Search
+                            && let Some(stop) = state.apply(now, Action::Stop).engine
+                        {
                             cpu(stop)?;
                         }
                     }
                 }
-                Notice::Worker(id, Reply::Done(turn, _)) if id == generation && visible => {
+                Notice::Worker(id, Reply::Done(turn, finish)) if id == generation => {
+                    eprintln!(
+                        "Checked {model:?} finish {finish:?} ms={}",
+                        started.elapsed().as_millis()
+                    );
+                    if !visible
+                        || !(finish == Finish::Complete
+                            || (model == Model::Search && finish == Finish::Stopped))
+                    {
+                        return Err(io::Error::other("incomplete reply"));
+                    }
                     let _ = state.apply(now, Event::Worker(generation, Worker::Finished { turn }));
                     break;
                 }
-                _ => return Err(io::Error::other("no visible reply")),
+                Notice::Exited(_, reason) => {
+                    eprintln!(
+                        "Checked {model:?} early exit {reason:?} ms={}",
+                        started.elapsed().as_millis()
+                    );
+                    return Err(io::Error::other("worker exit"));
+                }
+                _ => return Err(io::Error::other("unexpected reply")),
             }
         }
         let Some(unload) = state.apply(now, Action::Unload).engine else {

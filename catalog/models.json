@@ -63,7 +63,7 @@
       "defaults": {
         "context_tokens": 8192,
         "max_new_tokens": 4096,
-        "thinking": "on"
+        "thinking": "off"
       }
     }
   ]

@@ -166,7 +166,7 @@ mod tests {
             (Fast, "<think>\n\n</think>\n\n"),
             (Medium, "<think>\n\n</think>\n\n"),
             (Search, ""),
-            (Large, "<think>\n"),
+            (Large, "<think>\n\n</think>\n\n"),
         ] {
             let expected =
                 format!("<|im_start|>user\nx<|im_end|>\n<|im_start|>assistant\n{suffix}");
