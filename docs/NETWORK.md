@@ -30,6 +30,8 @@ search:
 
 Selecting Lucy alone keeps inference local. **Send locally** and Enter never contact the server. Choose **Web search…** and then **Search once** after review. If the local server cannot be reached, check that it is listening on port 8888. A DNS, TLS or HTTP refusal is shown separately. The question returns to the editor on failure.
 
+To check an existing local service without submitting a search, run `curl -q --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8888/healthz`. A successful health check only confirms the server is responding. Check JSON support and upstream engine connectivity separately. During **Answering from excerpts…**, Lucy is generating locally. The app checks citation numbers before displaying the answer, so a slow CPU may take time to show text.
+
 ### Search flow
 
 1. The user selects Lucy and Web search for this turn. Local chat remains the default for every new turn. If Lucy is absent, offer navigation to Models. Never download it from a chat action.

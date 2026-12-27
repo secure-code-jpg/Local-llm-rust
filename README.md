@@ -2,7 +2,7 @@
 
 Local LLM is a Wayland-only Flatpak for Linux. It uses Rust and egui for the interface and llama.cpp in a separate offline worker. CPU is the default. Intel Vulkan is experimental.
 
-**Development preview.** No model weights are bundled. The installed Fast model has [answered offline, stopped and unloaded](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949). Other presets, full desktop behavior and Intel graphics still need [verification](PROGRESS.md). Chat stays in memory. Web search starts disabled.
+**Development preview.** No model weights are bundled. The installed Fast model has [answered offline, stopped and unloaded](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949). The [installed Search and Large check](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52113726569) confirmed a local search result, visible text from both models, a completed Large answer and clean unloads. Medium, full desktop behavior and Intel graphics still need [verification](PROGRESS.md). Chat stays in memory. Web search starts disabled.
 
 ## Install from source
 
