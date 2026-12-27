@@ -41,11 +41,13 @@ The installed checks exercise the real Flatpak portal, not a mock. They test the
 
 ## Candidate checks
 
-Use the Flatpak workflow on a clean GitHub-hosted runner. Leave `fast_fixture` off. Select `rebuild` for the two clean compilations. The ordinary PR run builds once. Both paths use the pinned sources, exercise the portal proof, verify checksums and run the installed checks under Weston.
+Use the Flatpak workflow on a clean GitHub-hosted runner. Leave `fast_fixture` and `model_fixture` off for normal checks. Select `rebuild` for the two clean compilations. The ordinary PR run builds once. Both paths use the pinned sources, exercise the portal proof, verify checksums and run the installed checks under Weston.
 
 - **B1.** After a clean reinstall, `packaging/verify.py` compares binaries, licenses and desktop assets with the local payload report. It also checks the three grants, direct launch refusal, Vulkan linkage and Wayland behavior.
 - **B2.** `packaging/lifecycle.py` refuses an existing profile or installation. It installs an inert prior revision under the same ID, seeds synthetic model and history markers, and upgrades to the real bundle. It forces an abrupt exit with an unfinished write, checks offline restart and verifies that ordinary uninstall retains data. Explicit deletion must remove the profile before a clean reinstall. This covers the Flatpak update path. Future schema changes also need migration checks against the previous shipping version.
 - **B3.** Follow [Reproduce the candidate](BUILD.md#reproduce-the-candidate). Compare inputs, payload digests, the active dependency graph and the installed artifact checks. Investigate differences before marking the candidate verified. No weights or user profiles enter the build.
+
+For a separate manual run, select `model_fixture` to download Search and Large through the installed supervisor on the disposable runner. A test client replaces the UI only in the test installation after the candidate is built. Request Vulkan for Lucy, allow CPU fallback, check one loopback form POST against a synthetic server, and require visible output and confirmed unload from each model. This does not exercise an external search engine or establish Intel performance. Neither model enters the artifact.
 
 ## Build and containment
 

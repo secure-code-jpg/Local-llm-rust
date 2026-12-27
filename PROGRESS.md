@@ -2,6 +2,13 @@
 
 **4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Chat requires an installed model. Keyboard and idle behavior on Sway still need confirmation.
 
+## Steps 07–11 · Loading Large, switching acceleration and using Lucy
+
+- **Changed.** Hidden cgroup counters previously capped loads below the size of the Large weights. Use at most half of physical memory when the hierarchy is hidden. Keep the available memory reserve, staging allowance and visible process, cgroup and GPU limits. Report the estimate and usable budget or the failing load stage in the window.
+- **Changed.** Allow changing the Intel preference during a reply. Reload on request once idle and wait for confirmed exit before replacing the worker. Keep CPU as the default pending hardware measurements. Distinguish local Lucy messages from approved searches and identify missing SearXNG, DNS, TLS and HTTP errors.
+- **Checked.** 35 targeted Rust tests, formatting, strict Clippy and a separate isolated search test passed, including the unavailable loopback case. With synthetic kernel counters for 16 GiB total and 12 GiB available, the old worker budget rejected a 6 GiB estimate and the new one admitted it. Both rejected it with a visible 4 GiB limit or only 8 GiB available.
+- **Next.** Run the installed Search and Large check on a disposable runner. Verify actual Intel layer placement and performance on hardware. Desktop memory pressure and the user's search service remain unverified.
+
 ## Step 06 · DNS results for model downloads
 
 - **Fixed.** The previous resolver rejected every answer with more than 16 entries, including duplicates. The worker now retains a bounded set of distinct public addresses and checks the complete response. A private or reserved address anywhere still blocks the request. The UI distinguishes resolution failure from a blocked address and names the affected host.

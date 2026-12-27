@@ -154,10 +154,27 @@ pub enum Finish {
     InvalidText,
 }
 
+/// Only fixed categories and aggregate byte counts cross the worker boundary.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum LoadError {
+    Verification,
+    Mount,
+    Cpu,
+    Device,
+    Counters,
+    Memory { required: u64, budget: u64 },
+    Model,
+    Context,
+    Allocation,
+    Timeout,
+    Worker,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Reply<S = String> {
     Planned(u32),
+    LoadFailed(LoadError),
     Ready(Placement),
     Trimmed(Id),
     Text(Id, S),
@@ -187,13 +204,13 @@ pub enum Notice {
     Worker(Id, Reply),
     IdleExpired(Id),
     ExitUnconfirmed(Id),
-    Exited(Id, bool),
+    Exited(Id, Option<LoadError>),
 }
 impl Message for Notice {
     const DIRECTION: Direction = Direction::ToUi;
     fn valid(&self, size: usize) -> bool {
         match self {
-            Self::Worker(_, Reply::Planned(_)) => false,
+            Self::Worker(_, Reply::Planned(_) | Reply::LoadFailed(_)) => false,
             Self::Worker(_, reply) => reply.valid(size),
             Self::Search(_, result) => search::valid_outcome(result),
             Self::Inventory(_) => size <= downloads::FRAME - 4,

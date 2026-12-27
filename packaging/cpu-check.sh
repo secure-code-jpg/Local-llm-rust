@@ -4,24 +4,68 @@ set -eu
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test "${GITHUB_EVENT_NAME:-}" = workflow_dispatch
-test "${FAST_FIXTURE:-}" = true
+if [ "${1:-}" = models ]; then
+    test "${MODEL_FIXTURE:-}" = true
+    client=model-check
+else
+    test "${FAST_FIXTURE:-}" = true
+    client=cpu-check
+fi
 app=io.github.secure_code_jpg.LocalLlm
 tmp=$(mktemp -d "$RUNNER_TEMP/cpu-check.XXXXXXXX")
 models="$HOME/.var/app/$app/data/models"
 file="$models/Qwen3.5-0.8B-Q4_K_M.gguf"
 test ! -e "$file"
 trap 'rm -rf -- "$tmp"' EXIT
-cargo --config packaging/config.toml build --frozen -p local-llm --example cpu-check
+cargo --config packaging/config.toml build --frozen -p local-llm --example "$client"
 installed=$(flatpak info --user --show-location "$app")
 flatpak build-init "$tmp/test" "$app" org.freedesktop.Sdk org.freedesktop.Platform 26.08
 install -Dm755 -t "$tmp/test/files/bin" "$installed/files/bin/local-llm" "$installed/files/bin/local-llm-cpu" \
-    "$installed/files/bin/local-llm-transfer"
-install -Dm755 target/debug/examples/cpu-check "$tmp/test/files/bin/local-llm-ui"
+    "$installed/files/bin/local-llm-transfer" "$installed/files/bin/local-llm-vulkan"
+install -Dm755 "target/debug/examples/$client" "$tmp/test/files/bin/local-llm-ui"
 flatpak build-finish --command=local-llm --socket=wayland --device=dri --share=network "$tmp/test"
 flatpak build-export "$tmp/repo" "$tmp/test" >/dev/null
 flatpak build-bundle "$tmp/repo" "$tmp/test.flatpak" "$app"
 flatpak install --user --noninteractive --reinstall --bundle "$tmp/test.flatpak"
 umask 077
+if [ "$client" = model-check ]; then
+    python3 - <<'PYTHON'
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+sys.path.insert(0, "packaging")
+from proof import HTTPServer, SearchFixture
+from verify import APP
+
+models = Path.home() / ".var/app" / APP / "data/models"
+files = [models / "Lucy.Q4_K_M.gguf", models / "Qwen3.5-9B-Q4_K_M.gguf"]
+if any(path.exists() for path in files):
+    raise RuntimeError("Model check requires a clean test account")
+with HTTPServer(("127.0.0.1", 8888), SearchFixture) as server, tempfile.TemporaryFile() as log:
+    server.expected = b"q=test&format=json"
+    server.cancel = None
+    server.captured = False
+    threading.Thread(target=server.handle_request, daemon=True).start()
+    try:
+        result = subprocess.run(
+            ["flatpak", "run", "--user", APP], timeout=1500,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log,
+        )
+        for line in os.pread(log.fileno(), 65536, 0).splitlines():
+            if re.fullmatch(rb"(?:Checked |Lucy received )[a-zA-Z0-9 ()=,:{}]{1,120}", line):
+                print(line.decode())
+        if result.returncode or not server.captured:
+            raise RuntimeError(f"Model check failed with status {result.returncode}")
+    finally:
+        for path in files:
+            path.unlink(missing_ok=True)
+PYTHON
+    exit 0
+fi
 trap 'rm -f -- "$file"; rm -rf -- "$tmp"' EXIT
 # Bound the host observations and only print fixed markers or numeric samples.
 python3 - "$file" <<'PYTHON'

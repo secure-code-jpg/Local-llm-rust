@@ -28,6 +28,8 @@ search:
 
 [The Search API](https://docs.searxng.org/dev/search_api.html) supports form POST and JSON. Many public instances disable JSON and return 403. Use an instance the user trusts and is authorized to query. A local server can still pass the query to external engines. Even local search requires Flatpak network sharing to reach the host loopback service.
 
+Selecting Lucy alone keeps inference local. **Send locally** and Enter never contact the server. Choose **Web search…** and then **Search once** after review. If the local server cannot be reached, check that it is listening on port 8888. A DNS, TLS or HTTP refusal is shown separately. The question returns to the editor on failure.
+
 ### Search flow
 
 1. The user selects Lucy and Web search for this turn. Local chat remains the default for every new turn. If Lucy is absent, offer navigation to Models. Never download it from a chat action.

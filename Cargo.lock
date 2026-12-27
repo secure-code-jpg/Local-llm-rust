@@ -688,6 +688,9 @@ dependencies = [
 [[package]]
 name = "engine-sys"
 version = "0.1.0"
+dependencies = [
+ "local-llm-core",
+]
 
 [[package]]
 name = "epaint"

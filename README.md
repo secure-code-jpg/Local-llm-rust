@@ -36,9 +36,9 @@ The supervisor checks length and SHA-256 before publication. After restarting, *
 
 ## Intel integrated graphics
 
-CPU is the default. With a model installed and unloaded, open **Settings** with **Ctrl+3** and select **Try Intel integrated graphics (Vulkan)**. Load the model in Chat. The status shows the active backend, GPU layers including the output layer, and context size in tokens. **CPU fallback** means the GPU load could not complete. Unload before changing this session setting.
+CPU is the default pending measurements on Intel hardware. Open **Settings** with **Ctrl+3** and select **Try Intel integrated graphics (Vulkan)**. The session preference applies at the next load. If a model is already loaded, finish or stop the reply and click **Reload model** to switch while keeping the chat. The status shows the active backend, GPU layers including the output layer, and context size in tokens. **CPU fallback** means the GPU load could not complete.
 
-The worker reserves about 4 GiB for the system. If neither backend fits, choose a smaller preset in Models. A failed reply stays visible and is never sent again automatically. [Step 10 hardware validation](docs/TESTING.md#intel-hardware-checks) is pending.
+The worker reserves about 4 GiB for the system. A memory refusal shows the estimate and usable budget. Close other applications and retry or choose a smaller preset in Models. A failed reply stays visible and is never sent again automatically. [Step 10 hardware validation](docs/TESTING.md#intel-hardware-checks) is pending.
 
 ## CPU reference
 
@@ -58,7 +58,7 @@ A running answer can finish in the background. Its two minutes start after compl
 
 1. Install **Search** (Lucy) in Models. In **Settings → Web search**, choose the local preset for a server you run or enter a trusted HTTPS endpoint such as `https://example.org/search`. [Enable JSON in SearXNG](docs/NETWORK.md#searxng-setup). Settings last until you quit.
 2. Select **Search** in Chat, type your question and click **Web search…**. Edit the query and check the destination. Remove private details. Even a local instance may forward the query to other engines.
-3. Choose **Search once** to send that query. Esc cancels. **Send** and Enter in the chat editor always use local inference.
+3. Choose **Search once** to send that query. Esc cancels. **Send locally** and Enter in the chat editor always use local inference.
 
 Lucy receives up to five numbered excerpts with your original question and no earlier chat. The app checks citation numbers before showing the answer. It cannot verify that a claim follows from a source. Source URLs are selectable text. The app never opens the pages. Each additional search needs a new approval.
 

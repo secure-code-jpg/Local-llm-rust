@@ -14,6 +14,9 @@ fn transport_failure(error: impl Into<ureq::Error>) -> Failure {
     // The body reader wraps ureq timeouts in io::ErrorKind::Other.
     match error.into() {
         ureq::Error::Timeout(_) => Failure::Timeout,
+        ureq::Error::HostNotFound => Failure::Dns,
+        ureq::Error::Other(e) if e.is::<destination::BlockedAddress>() => Failure::Blocked,
+        ureq::Error::Tls(_) | ureq::Error::Rustls(_) => Failure::Tls,
         ureq::Error::Io(e) if e.kind() == std::io::ErrorKind::TimedOut => Failure::Timeout,
         _ => Failure::Network,
     }
@@ -34,7 +37,10 @@ pub fn run(spec: Spec) -> Outcome {
         .header("accept", "application/json")
         .header("accept-encoding", "identity")
         .send(body.as_bytes())
-        .map_err(transport_failure)?;
+        .map_err(|error| match transport_failure(error) {
+            Failure::Network if spec.endpoint == search::LOCAL => Failure::LocalUnavailable,
+            reason => reason,
+        })?;
     decode(response)
 }
 
@@ -43,7 +49,7 @@ fn decode(mut response: Response<Body>) -> Outcome {
         200 => (),
         403 => return Err(Failure::Forbidden),
         429 => return Err(Failure::RateLimited),
-        _ => return Err(Failure::Network),
+        status => return Err(Failure::Http(status)),
     }
     let header = |name| one(response.headers(), name).map_err(|_| Failure::Invalid);
     let kind = header("content-type")?.ok_or(Failure::Invalid)?;
@@ -205,7 +211,7 @@ mod tests {
         for (code, body, failure) in [
             (403, "", Failure::Forbidden),
             (429, "", Failure::RateLimited),
-            (302, "", Failure::Network),
+            (302, "", Failure::Http(302)),
             (200, "invalid", Failure::Invalid),
             (200, r#"{"results":[]}"#, Failure::Empty),
         ] {
@@ -272,6 +278,12 @@ mod tests {
                 matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock)
             );
         }
+        drop(listener);
+        let offline = Spec {
+            endpoint: search::LOCAL.into(),
+            query: "test".into(),
+        };
+        assert!(matches!(run(offline), Err(Failure::LocalUnavailable)));
         Ok(())
     }
 }

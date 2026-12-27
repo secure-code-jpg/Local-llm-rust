@@ -46,11 +46,13 @@ fn process_limit() -> Option<u64> {
     Some(cap)
 }
 
-fn cgroup_limit() -> Option<u64> {
-    let groups = read("/proc/self/cgroup")?;
-    let path = groups.lines().find_map(|line| line.strip_prefix("0::/"))?;
+fn cgroup_limit(unknown: u64) -> Option<u64> {
+    let groups = read("/proc/self/cgroup").unwrap_or_default();
+    let Some(path) = groups.lines().find_map(|line| line.strip_prefix("0::/")) else {
+        return Some(unknown);
+    };
     if path.split('/').any(|part| matches!(part, "." | "..")) || path.starts_with('/') {
-        return None;
+        return Some(unknown);
     }
     let root = Path::new("/sys/fs/cgroup");
     let group = root.join(path);
@@ -58,10 +60,12 @@ fn cgroup_limit() -> Option<u64> {
     for dir in group.ancestors().take_while(|p| p.starts_with(root)) {
         // The global root has no memory controller files on an unconfined host.
         let Some(max) = read(dir.join("memory.max")) else {
-            if dir == root {
-                break;
+            // Flatpak can hide the controller hierarchy. Still inspect every
+            // visible ancestor and never discard an already observed limit.
+            if dir != root || !root.join("cgroup.controllers").is_file() {
+                cap = cap.min(unknown);
             }
-            return None;
+            continue;
         };
         if max.trim() != "max" {
             let current = read(dir.join("memory.current"))?;
@@ -77,14 +81,18 @@ fn cgroup_limit() -> Option<u64> {
 }
 
 pub(crate) struct Budget {
-    shared: u64,
+    pub(crate) shared: u64,
     device: u64,
 }
 
 impl Budget {
     pub fn read(gpu: Option<(u64, u64)>) -> Option<Self> {
-        let available = kib(&read("/proc/meminfo")?, "MemAvailable:")?;
-        let limit = process_limit()?.min(cgroup_limit().unwrap_or(4096 * MIB));
+        let meminfo = read("/proc/meminfo")?;
+        let available = kib(&meminfo, "MemAvailable:")?;
+        // If cgroup limits are hidden, cap the worker at half of physical
+        // RAM. Available memory, headroom and process limits still apply.
+        let unknown = kib(&meminfo, "MemTotal:")? / 2;
+        let limit = process_limit()?.min(cgroup_limit(unknown)?);
         Some(Self::new(available, limit, gpu))
     }
 
@@ -130,6 +138,8 @@ fn shared_pool_and_retry_limits() {
     assert!(budget.fits(3 * gib, 2 * gib));
     assert!(!budget.fits(4 * gib, gib));
     assert!(!budget.fits(3 * gib, 3 * gib));
+    assert!(Budget::new(12 * gib, 16 * gib / 2, None).fits(6 * gib, 0));
+    assert!(!Budget::new(8 * gib, 16 * gib / 2, None).fits(6 * gib, 0));
     assert!(!Budget::new(16 * gib, gib, None).fits(gib, 0));
     assert!(!Budget::new(HEADROOM, u64::MAX, None).fits(1, 0));
     assert!(!Budget::new(8 * gib, u64::MAX, Some((0, gib))).fits(gib, 1));

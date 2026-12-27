@@ -101,6 +101,11 @@ pub enum Failure {
     RateLimited,
     Timeout,
     Network,
+    LocalUnavailable,
+    Dns,
+    Blocked,
+    Tls,
+    Http(u16),
     Invalid,
     Empty,
 }

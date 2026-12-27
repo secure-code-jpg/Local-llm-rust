@@ -71,6 +71,32 @@ impl Cpu {
     }
 }
 
+fn search_message(error: Failure) -> std::borrow::Cow<'static, str> {
+    match error {
+                    Failure::Forbidden => {
+                        "403 · Enable JSON in SearXNG search formats and check access."
+                    }
+                    Failure::RateLimited => {
+                        "429 · Search rate limit reached. Wait before trying again."
+                    }
+                    Failure::Empty => "No usable excerpts. Try a different query.",
+                    Failure::LocalUnavailable => "Cannot reach local SearXNG. Start it on 127.0.0.1:8888 or choose a trusted HTTPS server in Settings.",
+                    Failure::Dns => "Could not resolve your SearXNG server. Check its hostname and DNS.",
+                    Failure::Blocked => "DNS returned a blocked address for the SearXNG server.",
+                    Failure::Tls => "Could not verify the secure connection to SearXNG.",
+                    Failure::Http(code) => return format!("SearXNG returned HTTP {code}. Check the /search endpoint in Settings.").into(),
+                    Failure::Network => {
+                        "Search failed. Check the SearXNG endpoint and network access."
+                    }
+                    Failure::Offline => {
+                        "Search unavailable. Check offline lock and Flatpak network access."
+                    }
+                    Failure::Cancelled => "Search cancelled.",
+                    Failure::Timeout => "Search timed out.",
+                    Failure::Invalid => "SearXNG returned invalid or oversized JSON.",
+    }.into()
+}
+
 impl Session {
     pub(super) fn searched(&mut self, serial: u64, result: Outcome, now: Duration) {
         let cpu = &mut self.cpu;
@@ -87,24 +113,7 @@ impl Session {
         };
         match result {
             Err(error) => {
-                self.note = match error {
-                    Failure::Forbidden => {
-                        "403 · Enable JSON in SearXNG search formats and check access."
-                    }
-                    Failure::RateLimited => {
-                        "429 · Search rate limit reached. Wait before trying again."
-                    }
-                    Failure::Empty => "No usable excerpts. Try a different query.",
-                    Failure::Network => {
-                        "Search failed. Check the SearXNG endpoint and network access."
-                    }
-                    Failure::Offline => {
-                        "Search unavailable. Check offline lock and Flatpak network access."
-                    }
-                    Failure::Cancelled => "Search cancelled.",
-                    Failure::Timeout => "Search timed out.",
-                    Failure::Invalid => "SearXNG returned invalid or oversized JSON.",
-                };
+                self.note = search_message(error);
                 cpu.web.restore = Some(question);
             }
             Ok(hits) => {

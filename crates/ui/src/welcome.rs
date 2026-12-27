@@ -107,6 +107,9 @@ impl App {
     fn review(&mut self, ui: &mut Ui, s: &mut Session, now: Duration) {
         ScrollArea::vertical().id_salt("review").show(ui, |ui| {
             ui.heading("Web search · Lucy");
+            if self.prefs.local {
+                hint(ui, "Start your own SearXNG server on port 8888 with JSON enabled. Local LLM does not start a server.");
+            }
             hint(ui, "Only the query below goes to SearXNG. Even a local server can forward it to other engines. Remove private details.");
             let Some(query) = &mut self.query else { return };
             let edited = ui.add(TextEdit::singleline(query).char_limit(512).desired_width(f32::INFINITY).hint_text("Enter search terms")).changed();
@@ -131,7 +134,7 @@ impl App {
                     && let Some(query) = self.query.take()
                     && let Some(endpoint) = self.endpoint() {
                     s.cpu.search(Spec { endpoint: endpoint.to_owned(), query }, &mut self.draft);
-                    s.note = "";
+                    s.note = "".into();
                 }
                 if ui.button("Cancel").clicked() {
                     self.query = None;
@@ -247,7 +250,12 @@ impl App {
                         }
                     } else {
                         let can = !self.confirm && s.can_send(&self.draft);
-                        if (ui.add_enabled(can, primary("Send")).clicked() || enter)
+                        let label = if MODELS[s.selected] == Model::Search {
+                            "Send locally"
+                        } else {
+                            "Send"
+                        };
+                        if (ui.add_enabled(can, primary(label)).clicked() || enter)
                             && can
                             && s.send(&mut self.draft, now)
                         {
@@ -286,7 +294,7 @@ impl App {
                         } else if !ready {
                             "Ctrl+2 opens Models"
                         } else {
-                            "Enter sends   /   Shift+Enter adds a line"
+                            "Enter sends locally   /   Shift+Enter adds a line"
                         },
                     );
                 });
@@ -410,27 +418,39 @@ impl App {
             ui,
             if self.endpoint().is_none() {
                 "Search disabled. Select a local server or enter a canonical HTTPS address ending in /search."
+            } else if self.prefs.local {
+                "Requires a separate SearXNG server on this computer with JSON enabled. Local LLM does not install or start it."
             } else {
-                "Use a trusted server with JSON enabled. Select Search (Lucy) in Chat and review each query. Settings last until you quit."
+                "Use a trusted SearXNG server with JSON enabled. This address lasts until you quit."
             },
+        );
+        hint(
+            ui,
+            "In Chat, choose Search (Lucy), type a question, select Web search… and review it before Search once. Enter sends locally.",
         );
     }
 
-    fn settings(&mut self, ui: &mut Ui, s: &mut Session) {
+    fn settings(&mut self, ui: &mut Ui, s: &mut Session, now: Duration) {
         ui.heading("Settings");
-        let can_change = !s.busy() && s.loaded.is_none();
-        let cpu = &mut s.cpu;
-        ui.add_enabled_ui(can_change, |ui| {
-            ui.checkbox(&mut cpu.vulkan, "Try Intel integrated graphics (Vulkan)");
-        });
-        hint(
-            ui,
-            if can_change {
-                "Fits layers to shared memory. Falls back to CPU if unavailable."
-            } else {
-                "Unload the model to change acceleration."
-            },
-        );
+        ui.checkbox(&mut s.cpu.vulkan, "Try Intel integrated graphics (Vulkan)");
+        let pending = s.cpu.requested_vulkan != s.cpu.vulkan;
+        if pending && (s.loaded.is_some() || s.busy()) {
+            hint(
+                ui,
+                "This change applies on the next load. Reload when idle to keep your chat and switch now.",
+            );
+            if ui
+                .add_enabled(
+                    !s.busy() && s.loaded.is_some() && !s.downloads.busy(),
+                    Button::new("Reload model"),
+                )
+                .clicked()
+            {
+                s.reload(now);
+            }
+        } else {
+            hint(ui, "Uses shared memory. Falls back to CPU if unavailable.");
+        }
         hint(
             ui,
             "Model presets set context and output limits. Decoding is greedy.",
@@ -444,8 +464,8 @@ impl App {
             .checkbox(&mut self.prefs.locked, "Lock offline")
             .changed()
         {
-            if self.prefs.locked && cpu.web.pending.is_some() {
-                cpu.cancel_search();
+            if self.prefs.locked && s.cpu.web.pending.is_some() {
+                s.cpu.cancel_search();
             }
             s.downloads.request(Request::Lock(self.prefs.locked));
         }
@@ -526,20 +546,22 @@ impl App {
                 });
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
-                        RichText::new(if s.cpu.web.pending.is_some() {
-                            "Web search"
-                        } else if self.prefs.locked || !s.downloads.status.permitted {
-                            "Local only"
-                        } else {
-                            "Local chat"
-                        })
+                        RichText::new(
+                            if s.cpu.web.pending.is_some() || s.cpu.web.answer.is_some() {
+                                "Web search"
+                            } else if self.prefs.locked || !s.downloads.status.permitted {
+                                "Local only"
+                            } else {
+                                "Local chat"
+                            },
+                        )
                         .color(MINT),
                     );
                     if let Some(p) = s.cpu.placement {
                         let model = s.loaded.map_or("Local", |i| NAMES[i]);
                         let backend = if p.gpu_layers > 0 {
                             "Intel Vulkan"
-                        } else if s.cpu.vulkan {
+                        } else if s.cpu.requested_vulkan {
                             "CPU fallback"
                         } else {
                             "CPU"
@@ -562,7 +584,7 @@ impl App {
                     }
                 });
                 if !s.note.is_empty() {
-                    hint(ui, s.note);
+                    ui.colored_label(Color32::from_rgb(255, 198, 123), s.note.as_ref());
                 }
                 if s.cpu.web.pending.is_some() {
                     ui.add(egui::Label::new(self.endpoint().unwrap_or("SearXNG")).wrap());
@@ -579,7 +601,7 @@ impl App {
                         if self.tab == 1 {
                             self.models(ui, &mut s, now);
                         } else {
-                            self.settings(ui, &mut s);
+                            self.settings(ui, &mut s, now);
                         }
                     });
                 }

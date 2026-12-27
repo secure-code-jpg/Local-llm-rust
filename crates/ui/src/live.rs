@@ -5,16 +5,38 @@ use crate::downloads::Downloads;
 use eframe::egui;
 use local_llm_core::{
     Action, Command, Event, Id, Model, State, Worker,
-    cpu::{Client, Finish, Notice, Placement, QUESTION, Reply, Request, send},
+    cpu::{Client, Finish, LoadError, Notice, Placement, QUESTION, Reply, Request, send},
     downloads::{MODELS, Status},
     wire,
 };
 use std::{
+    borrow::Cow,
     io,
     sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
+
+fn load_message(reason: LoadError) -> Cow<'static, str> {
+    match reason {
+        LoadError::Memory { required, budget } => {
+            return format!(
+                "Model needs {:.2} GiB. Usable budget is {:.2} GiB after system reserves and memory limits. Close other apps or try a smaller model.",
+                required as f64 / 1073741824.0, budget as f64 / 1073741824.0,
+            ).into();
+        }
+        LoadError::Verification => "Model file failed verification. Check storage or download it again.",
+        LoadError::Mount => "The worker could not open the verified read-only model.",
+        LoadError::Cpu => "This CPU lacks a required instruction set (AVX2, FMA, F16C or BMI2).",
+        LoadError::Device => "Intel Vulkan initialization failed. Try CPU.",
+        LoadError::Counters => "Cannot read system memory limits. Loading stopped for safety.",
+        LoadError::Model => "The inference engine could not open the verified GGUF model.",
+        LoadError::Context => "The engine could not create the model context or verify placement.",
+        LoadError::Allocation => "The engine could not allocate the sampler or batch.",
+        LoadError::Timeout => "The model did not finish loading within 3 minutes.",
+        LoadError::Worker => "The inference worker exited unexpectedly. Check system memory and retry.",
+    }.into()
+}
 
 pub struct Cpu {
     tx: mpsc::SyncSender<Client>,
@@ -27,6 +49,7 @@ pub struct Cpu {
     pub blocked: bool,
     complete: [bool; 32],
     pub vulkan: bool,
+    pub requested_vulkan: bool,
     pub placement: Option<Placement>,
 }
 
@@ -68,18 +91,19 @@ impl Cpu {
         &mut self,
         command: Command,
         turns: &[(String, String)],
-        note: &mut &'static str,
+        note: &mut Cow<'static, str>,
     ) {
         let mut history = Vec::new();
         match &command {
             Command::Load { generation, model } => {
-                *note = "";
+                *note = "".into();
                 self.generation = Some(*generation);
+                self.requested_vulkan = self.vulkan;
                 self.loading = Some(*model as usize);
             }
             Command::Run { turn, .. } => {
                 self.turn = Some(*turn);
-                *note = "";
+                *note = "".into();
                 // Even worst-case JSON escaping must fit one prompt frame.
                 let mut left = local_llm_core::cpu::HISTORY;
                 if self.web.answer.is_none() {
@@ -89,7 +113,7 @@ impl Cpu {
                         }
                         let size = pair.0.len() + pair.1.len();
                         if size > left {
-                            *note = "Older turns were left out of this response.";
+                            *note = "Older turns were left out of this response.".into();
                             break;
                         }
                         left -= size;
@@ -122,7 +146,7 @@ pub struct Session {
     pub cpu: Cpu,
     pub downloads: Downloads,
     pub selected: usize,
-    pub note: &'static str,
+    pub note: Cow<'static, str>,
     core: State,
     pub loaded: Option<usize>,
     pub turns: Vec<(String, String)>,
@@ -139,6 +163,7 @@ impl Session {
             cpu: Cpu {
                 tx,
                 vulkan: false,
+                requested_vulkan: false,
                 placement: None,
                 web: search::Web::default(),
                 generation: None,
@@ -149,7 +174,7 @@ impl Session {
                 blocked: false,
                 complete: [false; 32],
             },
-            note: "",
+            note: "".into(),
             core: State::new(false),
             loaded: None,
             turns: Vec::new(),
@@ -216,6 +241,17 @@ impl Session {
         true
     }
 
+    /// Apply the preference only after the current worker has exited.
+    pub fn reload(&mut self, now: Duration) {
+        if let Some(index) = self.loaded
+            && !self.busy()
+            && !self.downloads.busy()
+        {
+            self.apply(Action::Unload, now);
+            self.apply(Action::Load(MODELS[index]), now);
+        }
+    }
+
     pub fn stop(&mut self, now: Duration) {
         if self.cpu.web.pending.is_some() {
             self.cpu.cancel_search();
@@ -256,7 +292,7 @@ impl Session {
 
     pub fn clear(&mut self) {
         self.turns.clear();
-        self.note = "";
+        self.note = "".into();
         self.cpu.complete.fill(false);
         self.cpu.web.sources.clear();
         self.cpu.web.answer = None;
@@ -281,7 +317,7 @@ impl Session {
                         text: text.into(),
                     },
                     Reply::Trimmed(turn) if cpu.turn == Some(turn) => {
-                        self.note = "Older turns were left out of this response.";
+                        self.note = "Older turns were left out of this response.".into();
                         return;
                     }
                     Reply::Done(turn, reason) if cpu.turn == Some(turn) => {
@@ -321,7 +357,7 @@ impl Session {
             Notice::ExitUnconfirmed(g) if cpu.generation == Some(g) => {
                 cpu.closing = true;
                 cpu.blocked = true;
-                self.note = "Model controls are disabled. Copy any chat you need before closing the window.";
+                self.note = "Model controls are disabled. Copy any chat you need before closing the window.".into();
                 return;
             }
             Notice::IdleExpired(g) if cpu.generation == Some(g) && !cpu.closing => {
@@ -341,7 +377,7 @@ impl Session {
                 self.loaded = None;
                 if cpu.web.pending.is_some() {
                     cpu.web.restore = cpu.web.pending.take();
-                    self.note = "Search interrupted. Review the query again.";
+                    self.note = "Search interrupted. Review the query again.".into();
                 }
                 cpu.web.answer = None;
                 cpu.generation = None;
@@ -350,12 +386,12 @@ impl Session {
                 cpu.closing = false;
                 cpu.stopping = false;
                 let lost_gpu = cpu.placement.take().is_some_and(|p| p.gpu_layers > 0);
-                if failed {
+                if let Some(reason) = failed {
                     self.note = if lost_gpu {
                         cpu.vulkan = false;
-                        "Vulkan stopped. Retry on CPU when ready."
+                        "Vulkan stopped. Retry on CPU when ready.".into()
                     } else {
-                        "Worker failed. Check memory and model files or try a smaller preset in Models."
+                        load_message(reason)
                     };
                     if let Some((_, a)) = self.turns.last_mut()
                         && a.is_empty()
@@ -434,9 +470,18 @@ fn failed_load_allows_retry_without_replaying_the_failed_turn() {
     };
 
     let first = load(&mut session, "first");
-    session.notice(Notice::Exited(first, true), now);
+    session.notice(
+        Notice::Exited(
+            first,
+            Some(LoadError::Memory {
+                required: 6 << 30,
+                budget: 4 << 30,
+            }),
+        ),
+        now,
+    );
     assert!(!session.busy() && session.loaded.is_none());
-    assert!(!session.note.is_empty());
+    assert!(session.note.contains("6.00 GiB") && session.note.contains("4.00 GiB"));
 
     session.cpu.vulkan = true;
     let retry = load(&mut session, "retry");
@@ -462,7 +507,7 @@ fn failed_load_allows_retry_without_replaying_the_failed_turn() {
         Notice::Worker(retry, Reply::Text(turn, "partial".into())),
         now,
     );
-    session.notice(Notice::Exited(retry, true), now);
+    session.notice(Notice::Exited(retry, Some(LoadError::Worker)), now);
     assert!(!session.busy() && session.loaded.is_none());
     assert_eq!(session.turns[1].1, "partial");
     assert!(!session.cpu.vulkan);
@@ -493,7 +538,7 @@ fn background_recovery_and_switches_keep_only_complete_turns() {
         if let Some(old) = prior {
             assert_eq!(receive().command, Command::Shutdown(old));
             assert!(rx.try_recv().is_err());
-            s.notice(Notice::Exited(old, false), now);
+            s.notice(Notice::Exited(old, None), now);
         }
         let Command::Load {
             generation,
@@ -537,7 +582,7 @@ fn background_recovery_and_switches_keep_only_complete_turns() {
             s.notice(Notice::IdleExpired(generation), now);
             s.focus(true);
             assert!(s.busy());
-            s.notice(Notice::Exited(generation, false), now);
+            s.notice(Notice::Exited(generation, None), now);
             assert!(s.unloaded && s.loaded.is_none() && rx.try_recv().is_err());
             prior = None;
         } else {
@@ -554,4 +599,51 @@ fn background_recovery_and_switches_keep_only_complete_turns() {
     assert!(s.cpu.blocked && !s.send(&mut "new".into(), now));
     assert_eq!(s.turns.len(), 4);
     assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn acceleration_change_waits_for_idle_and_confirmed_exit() {
+    let (tx, rx) = mpsc::sync_channel(2);
+    let mut s = Session::new(
+        tx,
+        Status {
+            files: [local_llm_core::downloads::Local::Verified; 4],
+            ..Status::default()
+        },
+    );
+    let now = Duration::ZERO;
+    s.apply(Action::Load(Model::Large), now);
+    let Client::Cpu(Request {
+        command: Command::Load { generation, .. },
+        vulkan: false,
+        ..
+    }) = rx.try_recv().unwrap()
+    else {
+        panic!()
+    };
+    s.cpu.vulkan = true;
+    s.reload(now);
+    assert!(rx.try_recv().is_err());
+    s.notice(
+        Notice::Worker(
+            generation,
+            Reply::Ready(Placement {
+                gpu_layers: 0,
+                layers: 33,
+                context: 8192,
+            }),
+        ),
+        now,
+    );
+    s.turns.push(("question".into(), "reply".into()));
+    s.reload(now);
+    assert!(
+        matches!(rx.try_recv(), Ok(Client::Cpu(Request { command: Command::Shutdown(g), .. })) if g == generation)
+    );
+    assert!(rx.try_recv().is_err());
+    s.notice(Notice::Exited(generation, None), now);
+    assert!(
+        matches!(rx.try_recv(), Ok(Client::Cpu(Request {command:Command::Load {generation:g, model:Model::Large},vulkan:true,..})) if g!=generation)
+    );
+    assert_eq!(s.turns[0].1, "reply");
 }

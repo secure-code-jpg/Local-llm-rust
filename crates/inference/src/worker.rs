@@ -2,7 +2,7 @@ use engine_sys::{Engine, Token};
 use inference::{Visible, prompt};
 use local_llm_core::{
     Command, Id,
-    cpu::{ANSWER, Attempt, Finish, Placement, Reply, ToWorker, send},
+    cpu::{ANSWER, Attempt, Finish, LoadError, Placement, Reply, ToWorker, send},
     wire,
 };
 use sandbox::{Result, Role};
@@ -94,12 +94,16 @@ pub fn start(role: Role) -> ExitCode {
 fn run(role: Role) -> Result<()> {
     sandbox::enter(role)?;
     sandbox::context(role)?;
+    let mut out = Output {
+        buf: vec![0; wire::CONTROL + 4],
+    };
     #[cfg(target_arch = "x86_64")]
     if !(is_x86_feature_detected!("avx2")
         && is_x86_feature_detected!("f16c")
         && is_x86_feature_detected!("fma")
         && is_x86_feature_detected!("bmi2"))
     {
+        out.write(Reply::LoadFailed(LoadError::Cpu))?;
         return Err("CPU unavailable");
     }
     let mut input = vec![0; wire::PROMPT];
@@ -108,7 +112,10 @@ fn run(role: Role) -> Result<()> {
     if (role == Role::Cpu) != (attempt == Attempt::Cpu) {
         return Err("wrong worker role");
     }
-    let file = binding.open().map_err(|_| "unverified mount")?;
+    let Ok(file) = binding.open() else {
+        out.write(Reply::LoadFailed(LoadError::Mount))?;
+        return Err("unverified mount");
+    };
     let generation = binding.generation;
     let model = artifact(binding.model);
     let stop = Arc::new(AtomicBool::new(false));
@@ -147,16 +154,19 @@ fn run(role: Role) -> Result<()> {
         .context_tokens
         .checked_sub(model.max_new_tokens)
         .ok_or("budget")?;
-    let mut out = Output {
-        buf: vec![0; wire::CONTROL + 4],
-    };
-    let engine = Engine::load(
+    let engine = match Engine::load(
         &file,
         model.context_tokens,
         &stop,
         attempt.limit(),
         |count| out.write(Reply::Planned(count)),
-    )?;
+    ) {
+        Ok(engine) => engine,
+        Err(reason) => {
+            out.write(Reply::LoadFailed(reason))?;
+            return Err("model load failed");
+        }
+    };
     let (gpu_layers, layers) = engine.placement();
     let mut decoder = Decoder {
         engine,

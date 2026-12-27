@@ -11,3 +11,6 @@ doctest = false
 
 [lints.rust]
 unsafe_code = "deny"
+
+[dependencies]
+local-llm-core = { path = "../core" }

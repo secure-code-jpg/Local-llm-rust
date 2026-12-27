@@ -110,7 +110,7 @@ fn main() -> io::Result<()> {
             // The supervisor already started teardown. Do not send a second shutdown.
             let _ = command(&mut state, Action::Unload)?;
         }
-        assert!(matches!(read()?,Notice::Exited(g,false) if g==generation));
+        assert!(matches!(read()?,Notice::Exited(g,None) if g==generation));
         assert!(
             state
                 .apply(now, Event::EngineExited(generation))

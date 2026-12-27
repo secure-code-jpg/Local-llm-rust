@@ -6,7 +6,7 @@ mod search;
 use super::{Session, Signal, idle::Alarm};
 use local_llm_core::{
     Action, BACKGROUND_IDLE, Command, Event, Id, Model, Worker,
-    cpu::{ANSWER, Attempt, Notice, Reply, ToWorker, send},
+    cpu::{ANSWER, Attempt, LoadError, Notice, Reply, ToWorker, send},
     downloads::Request,
     wire,
 };
@@ -39,7 +39,7 @@ pub(super) fn writer<T: wire::Message + Send + 'static>(
 }
 
 enum End {
-    LoadFailed(Option<u32>),
+    LoadFailed(Option<u32>, LoadError),
     Closed,
     Failed,
     Invalid,
@@ -76,16 +76,16 @@ impl Session<'_> {
                     // session returns only after a matching portal exit. A lost
                     // portal propagates out and cannot authorize a replacement.
                     let end = self.session(id, &mut lease, attempt, generation)?;
-                    let End::LoadFailed(planned) = end else {
+                    let End::LoadFailed(planned, _) = end else {
                         break end;
                     };
                     let Some(next) = attempt.fallback(planned) else {
-                        break End::Failed;
+                        break end;
                     };
                     attempt = next;
                 }
             }
-            Err(_) => End::Failed,
+            Err(_) => End::LoadFailed(None, LoadError::Verification),
         };
         let _ = self
             .core
@@ -97,7 +97,12 @@ impl Session<'_> {
             self.closed = true;
             return Ok(());
         }
-        let failed = matches!(result, End::Failed) && !self.cancel_load.load(Ordering::Acquire);
+        let failed = match result {
+            _ if self.cancel_load.load(Ordering::Acquire) => None,
+            End::LoadFailed(_, reason) => Some(reason),
+            End::Failed => Some(LoadError::Worker),
+            _ => None,
+        };
         self.output
             .try_send(Notice::Exited(id, failed))
             .map_err(|_| "UI stalled")
@@ -113,7 +118,7 @@ impl Session<'_> {
         let (input, mut sink) = io::pipe().map_err(|_| "input pipe")?;
         let (mut source, output) = io::pipe().map_err(|_| "output pipe")?;
         let Ok(fd) = lease.exposure() else {
-            return Ok(End::Failed);
+            return Ok(End::LoadFailed(None, LoadError::Verification));
         };
         let exit_pipe = source.try_clone().map_err(|_| "exit pipe")?;
         let role = if attempt == Attempt::Cpu {
@@ -143,11 +148,11 @@ impl Session<'_> {
                     .unwrap_or(End::Failed)
             } else {
                 drop(sink);
-                End::LoadFailed(None)
+                End::LoadFailed(None, LoadError::Worker)
             }
         } else {
             drop(sink);
-            End::Failed
+            End::LoadFailed(None, LoadError::Mount)
         };
         if let Err(error) = self.portal.reap_worker(pid, &exit_pipe) {
             if matches!(result, End::Quit | End::Invalid) {
@@ -203,21 +208,21 @@ impl Session<'_> {
         let mut deadline = Some(Instant::now() + Duration::from_secs(180));
         let mut stopping = false;
         loop {
-            let lost = || {
+            let lost = |reason| {
                 if ready {
                     End::Failed
                 } else {
-                    End::LoadFailed(planned)
+                    End::LoadFailed(planned, reason)
                 }
             };
             let event = if let Some(at) = deadline {
                 let Some(left) = at.checked_duration_since(Instant::now()) else {
-                    return Ok(lost());
+                    return Ok(lost(LoadError::Timeout));
                 };
                 match self.events.recv_timeout(left) {
                     Ok(event) => event,
                     Err(mpsc::RecvTimeoutError::Disconnected) => return Err("disconnected"),
-                    Err(mpsc::RecvTimeoutError::Timeout) => return Ok(lost()),
+                    Err(mpsc::RecvTimeoutError::Timeout) => return Ok(lost(LoadError::Timeout)),
                 }
             } else {
                 self.events.recv().map_err(|_| "disconnected")?
@@ -241,7 +246,9 @@ impl Session<'_> {
                     self.idle(ready && active.is_none())?;
                 }
                 Signal::Closed => return Ok(End::Quit),
-                Signal::Lost(g, a) if (g, a) == (id, attempt) => return Ok(lost()),
+                Signal::Lost(g, a) if (g, a) == (id, attempt) => {
+                    return Ok(lost(LoadError::Worker));
+                }
                 Signal::Ui(Request::Lock(locked)) => self.lock(locked),
                 Signal::Invalid => return Ok(End::Invalid),
                 Signal::Search(g, serial, spec) if g == id && ready && active.is_none() => {
@@ -282,6 +289,9 @@ impl Session<'_> {
                 }
                 Signal::Output(g, a, report) if (g, a) == (id, attempt) => {
                     match &report {
+                        Reply::LoadFailed(reason) if !ready => {
+                            return Ok(End::LoadFailed(planned, *reason));
+                        }
                         Reply::Planned(n)
                             if !ready
                                 && planned.is_none()

@@ -1,4 +1,5 @@
 use crate::memory::{Budget, largest};
+use local_llm_core::cpu::LoadError;
 use std::{
     ffi::{CStr, CString, c_char, c_void},
     fs::File,
@@ -83,12 +84,13 @@ impl<'a> Engine<'a> {
         stop: &'a AtomicBool,
         limit: u32,
         planned: impl FnOnce(u32) -> Result<()>,
-    ) -> Result<Self> {
+    ) -> std::result::Result<Self, LoadError> {
         if !(512..=8192).contains(&context) || limit > 257 {
-            return Err("invalid load settings");
+            return Err(LoadError::Context);
         }
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8)) as i32;
-        let path = CString::new(format!("/proc/self/fd/{}", file.as_raw_fd())).map_err(|_| "fd")?;
+        let path = CString::new(format!("/proc/self/fd/{}", file.as_raw_fd()))
+            .map_err(|_| LoadError::Mount)?;
         static INIT: Once = Once::new();
         INIT.call_once(|| {
             // SAFETY: Initialize once. The callback ignores all arguments and
@@ -98,7 +100,11 @@ impl<'a> Engine<'a> {
                 llama_backend_init();
             }
         });
-        let gpu = if limit == 0 { null_mut() } else { intel_gpu()? };
+        let gpu = if limit == 0 {
+            null_mut()
+        } else {
+            intel_gpu().map_err(|_| LoadError::Device)?
+        };
         let mut devices = [gpu, null_mut()];
         let batch_size = if (1..257).contains(&limit) { 128 } else { 256 };
         let budget = || {
@@ -110,7 +116,7 @@ impl<'a> Engine<'a> {
                 unsafe { ggml_backend_dev_memory(gpu, &mut free, &mut total) };
                 Some((free as u64, total as u64))
             };
-            Budget::read(device).ok_or("memory counters unavailable")
+            Budget::read(device).ok_or(LoadError::Counters)
         };
         let initial = budget()?;
         // SAFETY: Both constructors return initialized, caller-owned parameters.
@@ -130,9 +136,9 @@ impl<'a> Engine<'a> {
         config.abort_callback = Some(abort);
         config.abort_callback_data = std::ptr::from_ref(stop).cast_mut().cast();
 
-        let open = |layers: i32, estimate: bool| -> Result<Self> {
+        let open = |layers: i32, estimate: bool| -> std::result::Result<Self, LoadError> {
             if stop.load(Ordering::Relaxed) {
-                return Err("stopped");
+                return Err(LoadError::Worker);
             }
             let mut params = params;
             params.n_gpu_layers = layers;
@@ -167,14 +173,14 @@ impl<'a> Engine<'a> {
             unsafe {
                 engine.model = llama_model_load_from_file(path.as_ptr(), params);
                 if engine.model.is_null() {
-                    return Err("model load");
+                    return Err(LoadError::Model);
                 }
                 engine.ctx = llama_init_from_model(engine.model, config);
                 if engine.ctx.is_null()
                     || llama_n_ctx(engine.ctx) != context
                     || !local_measure(engine.model, engine.ctx, gpu, &mut engine.usage)
                 {
-                    return Err("context or placement");
+                    return Err(LoadError::Context);
                 }
             }
             Ok(engine)
@@ -183,7 +189,7 @@ impl<'a> Engine<'a> {
         // SAFETY: The metadata model is still owned by full.
         let skip = unsafe { llama_model_n_layer_nextn(full.model) };
         if !(0..=256).contains(&skip) {
-            return Err("invalid layer count");
+            return Err(LoadError::Model);
         }
         let estimate = full.usage;
         drop(full);
@@ -202,35 +208,47 @@ impl<'a> Engine<'a> {
                 selected = usage;
                 true
             })
-            .ok_or("insufficient memory")?;
+            .ok_or(LoadError::Memory {
+                required: estimate.shared,
+                budget: initial.shared,
+            })?;
         }
         let count = selected.gpu_layers;
-        planned(count)?;
+        planned(count).map_err(|_| LoadError::Worker)?;
         let current = budget()?;
         if !current.fits(selected.shared, selected.device) {
-            return Err("memory availability changed");
+            return Err(LoadError::Memory {
+                required: selected.shared,
+                budget: current.shared,
+            });
         }
         let mut engine = open(native_count(count), false)?;
         let usage = engine.usage;
-        if usage.gpu_layers != count || !current.fits(usage.shared, usage.device) {
-            return Err("allocation exceeded budget");
+        if usage.gpu_layers != count {
+            return Err(LoadError::Device);
+        }
+        if !current.fits(usage.shared, usage.device) {
+            return Err(LoadError::Memory {
+                required: usage.shared,
+                budget: current.shared,
+            });
         }
         // SAFETY: Both model and context are initialized and uniquely owned.
         // Dependent handles are checked and freed before their owners.
         unsafe {
             engine.vocab = llama_model_get_vocab(engine.model);
             if engine.vocab.is_null() || llama_get_memory(engine.ctx).is_null() {
-                return Err("missing vocabulary or memory");
+                return Err(LoadError::Context);
             }
             engine.batch = llama_batch_ext_init(engine.ctx);
             engine.sampler = llama_sampler_init_greedy();
             if engine.batch.is_null() || engine.sampler.is_null() {
-                return Err("sampler or batch");
+                return Err(LoadError::Allocation);
             }
         }
         if !gpu.is_null() {
             // Compile and run a minimal graph before accepting a real prompt.
-            engine.decode(&[Token(0)])?;
+            engine.decode(&[Token(0)]).map_err(|_| LoadError::Device)?;
             engine.reset();
         }
         Ok(engine)
