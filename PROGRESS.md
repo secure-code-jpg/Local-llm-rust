@@ -6,6 +6,7 @@
 
 - **Changed.** Reuse the entire matching decoded prefix in local Qwen chat, skip intermediate prompt outputs and scan only the last logits row directly for greedy decoding. Reuse needs at most 32 KiB of IDs in the same worker. Keep Lucy isolated and leave Vulkan defaults, memory guards, model limits and permissions intact. Display model time to first token, decode throughput and cache hits below replies.
 - **Checked.** Local formatting, strict workspace and proof Clippy, 49 workspace tests and six supervisor proof tests passed. Two opt-in network tests stayed disabled. The installed Fast client now checks a multi-batch prompt, a cache hit and a forced replay with the same history.
+- **Token selection.** Compare 128 scores at a time and skip blocks with no higher score. The ordered scan still picks the first maximum. On 248,320 synthetic mixed scores, the prior C++ candidate construction and selection loop took 0.62–0.66 ms per call and the Rust block scan took 0.021–0.023 ms across three trials (medians of eleven groups of 50). The scan matched a scalar reference on 8,240 inputs including ties, tails and non-finite scores. Both engine tests and strict workspace Clippy passed. This isolates CPU selection and excludes inference and GPU synchronization.
 - **Next.** Verify the installed worker and Flatpak checks. Physical Intel performance on this build remains unmeasured.
 
 ## Step 11 · Automatic Lucy search and page reading
