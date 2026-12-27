@@ -2,6 +2,12 @@
 
 **4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. Intel Vulkan is preferred by default with CPU fallback. Physical hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Chat requires an installed model. Keyboard and idle behavior on Sway still need confirmation.
 
+## Steps 07, 08 and 10 · Follow-up latency and shared memory
+
+- **Changed.** Reuse the entire matching decoded prefix in local Qwen chat, skip intermediate prompt outputs and scan only the last logits row directly for greedy decoding. Reuse needs at most 32 KiB of IDs in the same worker. Keep Lucy isolated and leave Vulkan defaults, memory guards, model limits and permissions intact. Display model time to first token, decode throughput and cache hits below replies.
+- **Checked.** Local formatting, strict workspace and proof Clippy, 49 workspace tests and six supervisor proof tests passed. Two opt-in network tests stayed disabled. The installed Fast client now checks a multi-batch prompt, a cache hit and a forced replay with the same history.
+- **Next.** Verify the installed worker and Flatpak checks. Physical Intel performance on this build remains unmeasured.
+
 ## Step 11 · Automatic Lucy search and page reading
 
 - **Changed.** Enter and Send online in Lucy chat start one private 32-token query plan, one search and up to three public HTTPS page reads. Only words from this question can reach search engines. General world headlines use same-day UTC items from the BBC and Guardian. Display page and excerpt status with checked citation numbers. No previous chat enters either model pass.

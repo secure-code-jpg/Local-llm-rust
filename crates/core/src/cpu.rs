@@ -176,6 +176,17 @@ pub enum LoadError {
     Worker,
 }
 
+/// Aggregate worker timings only. No text or token IDs.
+#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Timing {
+    pub input: u32,
+    pub reused: u32,
+    pub generated: u32,
+    pub first_us: u64,
+    pub decode_us: u64,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Reply<S = String> {
@@ -184,13 +195,20 @@ pub enum Reply<S = String> {
     Ready(Placement),
     Trimmed(Id),
     Text(Id, S),
-    Done(Id, Finish),
+    Done(Id, Finish, Timing),
 }
 impl<S: Serialize + AsRef<str>> Message for Reply<S> {
     const DIRECTION: Direction = Direction::Inference;
     fn valid(&self, _: usize) -> bool {
         match self {
             Self::Planned(n) => *n <= 257,
+            Self::Done(_, _, t) => {
+                t.input <= 8192
+                    && t.reused <= t.input
+                    && t.generated <= 4096
+                    && t.first_us <= 660_000_000
+                    && t.decode_us <= 660_000_000
+            }
             Self::Ready(p) => {
                 (2..=257).contains(&p.layers)
                     && p.gpu_layers <= p.layers

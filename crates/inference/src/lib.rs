@@ -31,15 +31,16 @@ fn format_turn(
     buf.push_str(USER);
     buf.push_str(normalize(user, thinking));
     buf.push_str(ASSISTANT);
+    // Completed direct answers must replay the same empty thinking marker
+    // and answer whitespace that were actually fed to the model.
+    if thinking == Thinking::Off {
+        buf.push_str("<think>\n\n</think>\n\n");
+    }
     if let Some(answer) = answer {
-        buf.push_str(normalize(answer, thinking));
+        buf.push_str(answer);
         buf.push_str(END);
-    } else {
-        buf.push_str(match thinking {
-            Thinking::Off => "<think>\n\n</think>\n\n",
-            Thinking::On => "<think>\n",
-            Thinking::ModelDefault => "",
-        });
+    } else if thinking == Thinking::On {
+        buf.push_str("<think>\n");
     }
     Ok(())
 }
@@ -76,6 +77,16 @@ pub fn prompt<T>(
     }
     buffer[..used].reverse();
     Ok((used, trimmed))
+}
+
+/// Qwen3.5 includes recurrent layers. A partial match cannot be rewound
+/// like a pure attention cache. Only continue from the entire live state.
+pub fn reusable<T: PartialEq>(prior: &[T], input: &[T], position: usize) -> usize {
+    if position == prior.len() && position < input.len() && input.starts_with(prior) {
+        position
+    } else {
+        0
+    }
 }
 
 /// Incomplete tags and UTF-8 scalars stay private until unambiguous.
@@ -179,6 +190,22 @@ mod tests {
                 Err(Finish::TooLong)
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn follow_up_requires_every_live_token() -> Result<(), Finish> {
+        let mut prior = String::new();
+        format_turn(&mut prior, Thinking::Off, "first", None)?;
+        prior.push_str(" hello");
+        let mut next = String::new();
+        format_turn(&mut next, Thinking::Off, "first", Some(" hello"))?;
+        let n = prior.len();
+        assert_eq!(reusable(prior.as_bytes(), next.as_bytes(), n), n);
+        assert_eq!(reusable(prior.as_bytes(), next.as_bytes(), n - 1), 0);
+        assert_eq!(reusable(b"abc", b"abd next", 3), 0);
+        assert_eq!(reusable(b"abc", b"abc", 3), 0);
+        assert_eq!(reusable(b"abc", b"ab", 3), 0);
         Ok(())
     }
 

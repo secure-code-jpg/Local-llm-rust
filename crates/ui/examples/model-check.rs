@@ -155,9 +155,10 @@ fn main() -> io::Result<()> {
                                 terms.push_str(&text);
                             }
                         }
-                        Notice::Worker(id, Reply::Done(turn, Finish::Complete | Finish::Limit))
-                            if id == generation =>
-                        {
+                        Notice::Worker(
+                            id,
+                            Reply::Done(turn, Finish::Complete | Finish::Limit, _),
+                        ) if id == generation => {
                             let _ = state.apply(now, Event::Worker(id, Worker::Finished { turn }));
                             break;
                         }
@@ -232,7 +233,7 @@ fn main() -> io::Result<()> {
                         }
                     }
                 }
-                Notice::Worker(id, Reply::Done(turn, finish)) if id == generation => {
+                Notice::Worker(id, Reply::Done(turn, finish, _)) if id == generation => {
                     eprintln!(
                         "Checked {model:?} finish {finish:?} ms={}",
                         started.elapsed().as_millis()

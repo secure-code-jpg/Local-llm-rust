@@ -326,7 +326,7 @@ impl Session<'_> {
                             }
                         }
                         Reply::Trimmed(turn) if active == Some(*turn) && !trimmed => trimmed = true,
-                        Reply::Done(turn, _) if active == Some(*turn) => {
+                        Reply::Done(turn, _, _) if active == Some(*turn) => {
                             active = None;
                             stopping = false;
                             deadline = None;

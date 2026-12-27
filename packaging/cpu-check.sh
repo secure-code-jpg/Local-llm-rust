@@ -120,6 +120,14 @@ with tempfile.TemporaryFile() as log, subprocess.Popen(
     try:
         wait_for(b"CPU test received Fast inventory", 30)
         wait_for(b"Verified Fast loaded in the offline worker", 180)
+        wait_for(b"Fast reuse and replay confirmed", 300)
+        reuse = re.search(
+            rb"^Fast reuse tokens=\d{1,5} warm_us=\d{1,10} replay_us=\d{1,10}$",
+            os.pread(log.fileno(), 65536, 0), re.M,
+        )
+        if not reuse:
+            raise RuntimeError("Missing Fast reuse timings")
+        print(reuse[0].decode())
         wait_for(b"CPU test observed Stop", 300)
         wait_for(b"Fast background idle", 5)
         metrics = re.search(

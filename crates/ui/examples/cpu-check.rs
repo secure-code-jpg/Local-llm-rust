@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 use local_llm_core::{
     Action, BACKGROUND_IDLE, Command, Event, Id, Model, State, Worker,
-    cpu::{Client, Finish, Notice, Reply, Request, send},
+    cpu::{ANSWER, Client, Finish, Notice, Reply, Request, send},
     downloads::{Local, Problem, Request as ModelRequest},
     wire,
 };
@@ -30,13 +30,13 @@ fn main() -> io::Result<()> {
     let mut buf = vec![0; wire::CONTROL];
     let mut read = || wire::read::<Notice>(io::stdin().lock(), &mut buf);
     let mut scratch = vec![0; wire::PROMPT + 4];
-    let mut write = |command| {
+    let mut write = |command, history| {
         send(
             &mut io::stdout().lock(),
             &Client::Cpu(Request {
                 command,
                 vulkan: false,
-                history: Vec::new(),
+                history,
                 query: false,
             }),
             &mut scratch,
@@ -85,7 +85,7 @@ fn main() -> io::Result<()> {
         let Command::Load { generation, .. } = load else {
             unreachable!()
         };
-        write(load)?;
+        write(load, Vec::new())?;
         assert!(
             matches!(read()?,Notice::Worker(g,Reply::Ready(p)) if g==generation && p.gpu_layers==0 && p.context==2048)
         );
@@ -96,9 +96,16 @@ fn main() -> io::Result<()> {
             eprintln!("Verified Fast loaded in the offline worker");
         }
         if cycle < 9 {
-            write(command(&mut state, Action::Unload)?)?;
+            write(command(&mut state, Action::Unload)?, Vec::new())?;
         } else {
-            measure(&mut state, generation, &mut read, &mut write, first_load)?;
+            reuse_check(&mut state, generation, &mut read, &mut write)?;
+            measure(
+                &mut state,
+                generation,
+                &mut read,
+                |cmd| write(cmd, Vec::new()),
+                first_load,
+            )?;
             let start = Instant::now();
             send(
                 &mut io::stdout().lock(),
@@ -137,6 +144,72 @@ fn main() -> io::Result<()> {
         && next.active.is_none() && next.files == status.files)
     );
     eprintln!("Offline transfer refused after CPU unload");
+    Ok(())
+}
+
+// Repeating the exact same follow-up the second time forces a clean replay.
+// Keep all synthetic text in memory and report aggregate timings only.
+fn reuse_check(
+    state: &mut State,
+    generation: Id,
+    mut read: impl FnMut() -> io::Result<Notice>,
+    mut write: impl FnMut(Command, Vec<(String, String)>) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut ask = |question: &str, history| {
+        let run = command(
+            state,
+            Action::Send {
+                model: Model::Fast,
+                prompt: question.into(),
+            },
+        )?;
+        let Command::Run { turn, .. } = run else {
+            unreachable!()
+        };
+        write(run, history)?;
+        let mut answer = String::new();
+        loop {
+            match read()? {
+                Notice::Worker(g, Reply::Text(t, text))
+                    if (g, t) == (generation, turn) && text.len() <= ANSWER - answer.len() =>
+                {
+                    answer.push_str(&text)
+                }
+                Notice::Worker(g, Reply::Done(t, Finish::Complete, timing))
+                    if (g, t) == (generation, turn) && !answer.trim().is_empty() =>
+                {
+                    let _ = state.apply(
+                        Duration::ZERO,
+                        Event::Worker(g, Worker::Finished { turn: t }),
+                    );
+                    return Ok((answer, timing));
+                }
+                _ => return Err(io::Error::other("incomplete reuse check")),
+            }
+        }
+    };
+    let question = format!(
+        "{}\nReply with one word only. What color is grass?",
+        "Grass is green. ".repeat(70)
+    );
+    let (answer, first) = ask(&question, Vec::new())?;
+    let history = vec![(question, answer)];
+    let follow = "Repeat that color in one word.";
+    let (_, warm) = ask(follow, history.clone())?;
+    let (_, replay) = ask(follow, history)?;
+    eprintln!(
+        "Fast reuse tokens={} warm_us={} replay_us={}",
+        warm.reused, warm.first_us, replay.first_us
+    );
+    if first.input <= 256
+        || first.reused != 0
+        || warm.reused != first.input + first.generated
+        || replay.reused != 0
+        || replay.input != warm.input
+    {
+        return Err(io::Error::other("unexpected prefix length"));
+    }
+    eprintln!("Fast reuse and replay confirmed");
     Ok(())
 }
 
@@ -181,7 +254,7 @@ fn measure(
                             }
                         }
                     }
-                    Notice::Worker(g, Reply::Done(t, why)) if (g, t) == (generation, turn) => {
+                    Notice::Worker(g, Reply::Done(t, why, _)) if (g, t) == (generation, turn) => {
                         let at = visible.ok_or_else(|| io::Error::other("no visible output"))?;
                         assert_eq!(
                             why,

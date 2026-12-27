@@ -32,17 +32,17 @@ extern "C" fn abort(data: *mut c_void) -> bool {
     unsafe { &*data.cast::<AtomicBool>() }.load(Ordering::Relaxed)
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct Token(i32);
 
-/// One worker thread owns the model, context, batch and sampler. Raw handles
+/// One worker thread owns the model, context and batch. Raw handles
 /// never leave this module. All are nullable during partial initialization.
 pub struct Engine<'a> {
     model: *mut llama_model,
     ctx: *mut llama_context,
     batch: *mut llama_batch_ext,
-    sampler: *mut llama_sampler,
+    vocab_size: usize,
     vocab: *const llama_vocab,
     stop: &'a AtomicBool,
     position: i32,
@@ -126,6 +126,9 @@ impl<'a> Engine<'a> {
         config.n_ctx = context;
         config.n_batch = batch_size;
         config.n_ubatch = batch_size;
+        // The single chat sequence only needs the last position's output.
+        // Use the same bound for memory estimates and the live graph.
+        config.n_outputs_max = 1;
         config.n_threads = threads;
         config.n_threads_batch = threads;
         config.type_k = GGML_TYPE_F16;
@@ -152,7 +155,7 @@ impl<'a> Engine<'a> {
                 model: null_mut(),
                 ctx: null_mut(),
                 batch: null_mut(),
-                sampler: null_mut(),
+                vocab_size: 0,
                 vocab: std::ptr::null(),
                 stop,
                 position: 0,
@@ -240,9 +243,13 @@ impl<'a> Engine<'a> {
             if engine.vocab.is_null() || llama_get_memory(engine.ctx).is_null() {
                 return Err(LoadError::Context);
             }
+            let size = llama_vocab_n_tokens(engine.vocab);
+            if !(1..=1_048_576).contains(&size) {
+                return Err(LoadError::Model);
+            }
+            engine.vocab_size = size as usize;
             engine.batch = llama_batch_ext_init(engine.ctx);
-            engine.sampler = llama_sampler_init_greedy();
-            if engine.batch.is_null() || engine.sampler.is_null() {
+            if engine.batch.is_null() {
                 return Err(LoadError::Allocation);
             }
         }
@@ -258,13 +265,16 @@ impl<'a> Engine<'a> {
         (self.usage.gpu_layers, self.usage.layers)
     }
 
+    pub fn position(&self) -> usize {
+        self.position as usize
+    }
+
     pub fn reset(&mut self) {
         // SAFETY: Exclusive owner of initialized objects. Drain native work
-        // before clearing state. Clear positions and recurrent state before each prompt.
+        // before clearing all positions, including recurrent state.
         unsafe {
             llama_synchronize(self.ctx);
             llama_memory_clear(llama_get_memory(self.ctx), true);
-            llama_sampler_reset(self.sampler);
         }
         self.position = 0;
         self.ready = false;
@@ -289,7 +299,9 @@ impl<'a> Engine<'a> {
 
     pub fn decode(&mut self, tokens: &[Token]) -> Result<()> {
         self.ready = false;
-        for chunk in tokens.chunks(self.batch_size) {
+        let chunks = tokens.chunks(self.batch_size);
+        let count = chunks.len();
+        for (batch, chunk) in chunks.enumerate() {
             if self.stop.load(Ordering::Relaxed) {
                 return Err("stopped");
             }
@@ -309,9 +321,14 @@ impl<'a> Engine<'a> {
                     }
                     self.position += 1;
                 }
-                if !llama_batch_ext_set_output_logits(self.batch, chunk.len() as i32 - 1, true)
-                    || llama_process(self.ctx, LLAMA_PROCESS_TYPE_DECODE, self.batch) != 0
+                // Only the final chunk needs a prediction. Earlier chunks
+                // advance model state without transferring a vocabulary row.
+                if batch + 1 == count
+                    && !llama_batch_ext_set_output_logits(self.batch, chunk.len() as i32 - 1, true)
                 {
+                    return Err("logits");
+                }
+                if llama_process(self.ctx, LLAMA_PROCESS_TYPE_DECODE, self.batch) != 0 {
                     return Err("decode");
                 }
             }
@@ -325,14 +342,20 @@ impl<'a> Engine<'a> {
             return Err("no logits");
         }
         let capacity = output.len().try_into().map_err(|_| "piece buffer")?;
-        // SAFETY: Successful decode requested logits for the final token.
-        // The sampler and vocab refer to this same live model. llama writes
-        // at most capacity bytes and does not retain the buffer.
-        unsafe {
-            let id = llama_sampler_sample(self.sampler, self.ctx, -1);
-            if id < 0 {
-                return Err("sample");
+        // SAFETY: The final position requested one full row. The accessor
+        // synchronizes the live context and returns n_vocab contiguous floats.
+        // The length comes from the same pinned model and is bounded at load.
+        // The view ends before the next engine operation. No handles escape.
+        let id = unsafe {
+            let row = llama_get_logits_ith(self.ctx, -1);
+            if row.is_null() {
+                return Err("logits");
             }
+            super::greedy(std::slice::from_raw_parts(row, self.vocab_size)).ok_or("sample")?
+        };
+        // SAFETY: The selected index is in range for this live vocabulary.
+        // The piece buffer is writable for capacity bytes and is not retained.
+        unsafe {
             if llama_vocab_is_eog(self.vocab, id) {
                 return Ok(None);
             }
@@ -355,9 +378,6 @@ impl Drop for Engine<'_> {
         // SAFETY: Each non-null pointer came from its matching constructor.
         // Free once, on the owner thread, before the model and stop flag die.
         unsafe {
-            if !self.sampler.is_null() {
-                llama_sampler_free(self.sampler);
-            }
             if !self.batch.is_null() {
                 llama_batch_ext_free(self.batch);
             }

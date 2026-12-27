@@ -1,8 +1,8 @@
 use engine_sys::{Engine, Token};
-use inference::{Visible, prompt};
+use inference::{Visible, prompt, reusable};
 use local_llm_core::{
-    Command, Id,
-    cpu::{ANSWER, Attempt, Finish, LoadError, Placement, Reply, ToWorker, send},
+    Command, Id, Model,
+    cpu::{ANSWER, Attempt, Finish, LoadError, Placement, Reply, Timing, ToWorker, send},
     wire,
 };
 use sandbox::{Result, Role};
@@ -14,6 +14,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
+    time::Instant,
 };
 use storage::{Artifact, Binding, artifact};
 
@@ -31,6 +32,9 @@ struct Decoder<'a> {
     stop: &'a AtomicBool,
     model: &'static Artifact,
     tokens: Vec<Token>,
+    // At most one context of token IDs, never a second copy of the KV state.
+    prior: Option<Vec<Token>>,
+    timing: Timing,
     out: Output,
 }
 
@@ -42,6 +46,8 @@ impl Decoder<'_> {
         history: &[(String, String)],
         query: bool,
     ) -> Result<Finish> {
+        let start = Instant::now();
+        self.timing = Timing::default();
         let (n, trimmed) = match prompt(
             &mut self.tokens,
             self.model.thinking,
@@ -55,8 +61,28 @@ impl Decoder<'_> {
         if trimmed {
             self.out.write(Reply::Trimmed(turn))?;
         }
-        self.engine.reset();
-        self.engine.decode(&self.tokens[..n])?;
+        let input = &self.tokens[..n];
+        let mut cache = self.prior.as_mut();
+        if (query || trimmed)
+            && let Some(prior) = cache.take()
+        {
+            prior.clear();
+        }
+        let reused = match cache.as_deref() {
+            Some(prior) if !history.is_empty() => reusable(prior, input, self.engine.position()),
+            _ => 0,
+        };
+        if reused == 0 {
+            self.engine.reset();
+        }
+        self.timing.input = n as u32;
+        self.timing.reused = reused as u32;
+        let suffix = &input[reused..];
+        self.engine.decode(suffix)?;
+        if let Some(prior) = &mut cache {
+            prior.truncate(reused);
+            prior.extend_from_slice(suffix);
+        }
         let mut visible = Visible::new(self.model.thinking);
         let mut piece = [0u8; 4096];
         let mut remaining = ANSWER;
@@ -78,6 +104,12 @@ impl Decoder<'_> {
                     Finish::InvalidText
                 });
             };
+            let elapsed = start.elapsed().as_micros() as u64;
+            if index == 0 {
+                self.timing.first_us = elapsed;
+            }
+            self.timing.generated = index + 1;
+            self.timing.decode_us = elapsed.saturating_sub(self.timing.first_us);
             let bytes = piece.get(..len).ok_or("piece overflow")?;
             let status = visible.push(bytes, |text| {
                 remaining = remaining.checked_sub(text.len()).ok_or(Finish::Limit)?;
@@ -90,6 +122,9 @@ impl Decoder<'_> {
             }
             if index + 1 < limit {
                 self.engine.decode(&[token])?;
+                if let Some(prior) = &mut cache {
+                    prior.push(token);
+                }
             }
         }
         Ok(Finish::Limit)
@@ -186,6 +221,9 @@ fn run(role: Role) -> Result<()> {
         model,
         stop: &stop,
         tokens: vec![Token::default(); budget as usize],
+        prior: (binding.model != Model::Search)
+            .then(|| Vec::with_capacity(model.context_tokens as usize)),
+        timing: Timing::default(),
         out,
     };
     decoder.out.write(Reply::Ready(Placement {
@@ -200,7 +238,14 @@ fn run(role: Role) -> Result<()> {
         } else {
             outcome?
         };
-        decoder.out.write(Reply::Done(turn, reason))?;
+        if reason != Finish::Complete
+            && let Some(prior) = &mut decoder.prior
+        {
+            prior.clear();
+        }
+        decoder
+            .out
+            .write(Reply::Done(turn, reason, decoder.timing))?;
     }
     Ok(())
 }

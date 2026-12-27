@@ -301,6 +301,9 @@ impl App {
                         .wrap()
                         .selectable(true),
                     );
+                    if let Some(line) = &s.performance[i] {
+                        ui.label(RichText::new(line.as_str()).size(13.0).color(MUTED));
+                    }
                     if let Some(hits) = s.cpu.web.sources_for(i) {
                         ui.strong("Sources");
                         for hit in hits {

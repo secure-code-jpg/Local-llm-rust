@@ -36,11 +36,11 @@ The Qwen licenses and Unsloth cards identify Apache-2.0. Menlo identifies Lucy a
 
 ## Engine ownership
 
-- Generate bindings from the same headers used to compile the pinned [llama.cpp C API](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/include/llama.h). Wrap handles in single-owner Rust types. Keep model, context, sampler and callback state on their owning worker threads. Drain work before teardown. Never pass pointers over IPC.
+- Generate bindings from the same headers used to compile the pinned [llama.cpp C API](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/include/llama.h). Wrap handles in single-owner Rust types. Keep model, context, batch and callback state on their owning worker threads. Drain work before teardown. Never pass pointers over IPC.
 - Map the single read-only model where supported. Keep memory locking off. Tune compute batches conservatively. Check for Stop between bounded prefill chunks and decode steps. Native cancellation support varies by backend. Keep the process exit watchdog independent.
 - Verify model-specific templates against reference fixtures. The native basic template helper supports a subset of formats. Use reviewed, versioned formatting for these presets when necessary. Never evaluate arbitrary templates as programs. Use the proper thinking switch for Qwen3.5. Suppress hidden reasoning from saved chats and subsequent prompts.
 - Count actual tokens including roles, system instructions, query excerpts, generation markers and output reserve. Keep the newest complete turns, show when earlier turns drop and reject an oversized single request with an explanation. Stream valid UTF-8 across split tokens. Stop on end tokens, cancellation or the selected bound.
-- Rebuild context from local history after unload. Clear prior state on new conversation. No persistent KV cache and no second resident model to rewrite a query.
+- Replay the empty thinking marker and exact answer whitespace on completed direct turns. This can cost a few extra context tokens per turn. Reuse only an exact live prefix in non-Search chat. Rebuild context from local history after unload. Clear prior state on new conversation. No persistent KV cache and no second resident model to rewrite a query.
 
 ## GPU and memory
 

@@ -58,6 +58,8 @@ The development build recognizes only the [catalog](catalog/models.json) filenam
 
 CPU mode uses preset context and response limits, greedy decoding and up to eight available CPU threads. A notice reports when older turns are omitted. New chat starts with an empty context. The Search preset also works offline for ordinary chat.
 
+On the development branch, Fast, Medium and Large skip processing earlier tokens when the whole previous turn still matches the start of the next prompt. Keep the model loaded for this to help. A line under replies shows model time to the first token, generation speed when measurable and how many prompt tokens were reused on a hit. Loading, web requests and Lucy’s query planning are outside the answer timing. Lucy always starts each pass fresh.
+
 ## Chat workflow
 
 1. Open **Models** and download one of the four pinned GGUF files. No model downloads on first launch.

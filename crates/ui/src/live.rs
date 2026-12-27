@@ -17,6 +17,20 @@ use std::{
     time::{Duration, Instant},
 };
 
+// Format once on completion, never while painting or building model history.
+fn performance(t: local_llm_core::cpu::Timing) -> String {
+    use std::fmt::Write;
+    let mut line = format!("Model · {:.2} s to first token", t.first_us as f64 / 1e6);
+    if t.generated > 1 && t.decode_us > 0 {
+        let speed = f64::from(t.generated - 1) * 1e6 / t.decode_us as f64;
+        let _ = write!(line, " · {speed:.1} tokens/s");
+    }
+    if t.reused > 0 {
+        let _ = write!(line, " · {}/{} prompt tokens reused", t.reused, t.input);
+    }
+    line
+}
+
 fn load_message(reason: LoadError) -> Cow<'static, str> {
     match reason {
         LoadError::Memory { required, budget } => {
@@ -32,7 +46,7 @@ fn load_message(reason: LoadError) -> Cow<'static, str> {
         LoadError::Counters => "Cannot read system memory limits. Loading stopped for safety.",
         LoadError::Model => "The inference engine could not open the verified GGUF model.",
         LoadError::Context => "The engine could not create the model context or verify placement.",
-        LoadError::Allocation => "The engine could not allocate the sampler or batch.",
+        LoadError::Allocation => "The engine could not allocate the token batch.",
         LoadError::Timeout => "The model did not finish loading within 3 minutes.",
         LoadError::ReplyTimeout => "The reply exceeded 10 minutes. Try a shorter request or a smaller model.",
         LoadError::Worker => "The inference worker exited unexpectedly. Check system memory and retry.",
@@ -155,6 +169,7 @@ pub struct Session {
     core: State,
     pub loaded: Option<usize>,
     pub turns: Vec<(String, String)>,
+    pub performance: [Option<String>; 32],
     background: bool,
     pub closed: bool,
     pub unloaded: bool,
@@ -183,6 +198,7 @@ impl Session {
             core: State::new(false),
             loaded: None,
             turns: Vec::new(),
+            performance: Default::default(),
             background: false,
             closed: false,
             unloaded: false,
@@ -304,6 +320,7 @@ impl Session {
 
     pub fn clear(&mut self) {
         self.turns.clear();
+        self.performance.fill(None);
         self.note = "".into();
         self.cpu.complete.fill(false);
         self.cpu.web.sources.clear();
@@ -332,7 +349,7 @@ impl Session {
                         self.note = "Older turns were left out of this response.".into();
                         return;
                     }
-                    Reply::Done(turn, reason) if cpu.turn == Some(turn) => {
+                    Reply::Done(turn, reason, timing) if cpu.turn == Some(turn) => {
                         cpu.turn = None;
                         let reason = if cpu.stopping {
                             Finish::Stopped
@@ -370,6 +387,11 @@ impl Session {
                             };
                             answer.push_str(suffix);
                             cpu.complete[index] = raw.is_none() && suffix.is_empty();
+                            if matches!(reason, Finish::Complete | Finish::Limit)
+                                && timing.generated > 0
+                            {
+                                self.performance[index] = Some(performance(timing));
+                            }
                         }
                         Worker::Finished { turn }
                     }
@@ -602,7 +624,10 @@ fn background_recovery_and_switches_keep_only_complete_turns() {
             done,
         );
         s.notice(
-            Notice::Worker(generation, Reply::Done(turn, Finish::Complete)),
+            Notice::Worker(
+                generation,
+                Reply::Done(turn, Finish::Complete, Default::default()),
+            ),
             done,
         );
         if index % 2 == 0 {

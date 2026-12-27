@@ -264,7 +264,10 @@ fn chat_runs_one_private_plan_search_and_grounded_answer() {
             now,
         );
         s.notice(
-            Notice::Worker(generation, Reply::Done(turn, Finish::Complete)),
+            Notice::Worker(
+                generation,
+                Reply::Done(turn, Finish::Complete, Default::default()),
+            ),
             now,
         );
     };
@@ -286,7 +289,10 @@ fn chat_runs_one_private_plan_search_and_grounded_answer() {
     s.stop(now);
     assert!(matches!(rx.try_recv(), Ok(Client::Cpu(_))));
     s.notice(
-        Notice::Worker(generation, Reply::Done(turn, Finish::Complete)),
+        Notice::Worker(
+            generation,
+            Reply::Done(turn, Finish::Complete, Default::default()),
+        ),
         now,
     );
     assert!(rx.try_recv().is_err());
@@ -323,7 +329,10 @@ fn chat_runs_one_private_plan_search_and_grounded_answer() {
         assert!(s.turns[1].1.is_empty());
     }
     s.notice(
-        Notice::Worker(generation, Reply::Done(turn, Finish::Complete)),
+        Notice::Worker(
+            generation,
+            Reply::Done(turn, Finish::Complete, Default::default()),
+        ),
         now,
     );
     assert_eq!(s.turns[1].1.trim(), "Answer [1]");
