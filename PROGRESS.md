@@ -7,7 +7,9 @@
 - **Changed.** Request Intel Vulkan on the first load by default, retain the CPU control and keep verified worker exit before fallback. The status shows placement independently of the preference.
 - **Changed.** Stage the pinned headless SearXNG library and two engines in the Flatpak. Show Bing and Mwmbl before approval. The Rust transfer worker fetches bounded responses, then locks out networking before SearXNG parses and ranks results. No daemon, additional permission or external setup is required. Existing server choices remain optional.
 - **Checked.** 32 targeted Rust tests, strict Clippy and formatting passed. The two-engine test passed in a disposable network namespace under the socket denial filter. Reviewed the dependency pins and retained the original manifest grants.
-- **Next.** Run the installed offline and opt-in live search checks. Verify actual layer placement, memory use and latency on an Intel desktop.
+- **Verified on 3919040.** The [normal build](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52120723719) and [live search check](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52120722992) passed with matching application payload digests. Both passed the sealed engine test, portal isolation, installed Wayland startup, upgrade and offline recovery. The live run used the installed workers with a disposable test client. Lucy received the loopback fixture and then five live results from built-in SearXNG in 1.68 seconds. No local server was needed for the built-in request.
+- **Performance.** Vulkan was requested. Lucy fell back to CPU with zero GPU layers, loaded in 1.65 seconds and took 157 seconds to produce visible text on a separate short request. Stop and unload passed. Search timing excludes generation. These single observations do not establish physical Intel GPU performance.
+- **Next.** Verify GPU layer placement, memory use and end-to-end search answers on an Intel Wayland desktop.
 
 ## Step 07 · Visible answers from Large
 
