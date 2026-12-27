@@ -4,13 +4,13 @@ Local LLM is a Wayland-only Flatpak for Linux. It uses Rust and egui for the int
 
 **Development preview.** No model weights are bundled. The installed Fast model has [answered offline, stopped and unloaded](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949). The [installed Search and Large check](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52113726569) confirmed a local search result, visible text from both models, a completed Large answer and clean unloads. Medium, full desktop behavior and Intel graphics still need [verification](PROGRESS.md). Chat stays in memory. Sending a message with **Search** selected uses the web when online.
 
-## Install the web search beta
+## Install the latest beta
 
-Download the Flatpak and checksum from [v0.10.0-beta.1](https://github.com/secure-code-jpg/Local-llm-rust/releases/tag/v0.10.0-beta.1). Close the app and run these commands in the download folder.
+Download the Flatpak and checksum from [v0.10.0-beta.2](https://github.com/secure-code-jpg/Local-llm-rust/releases/tag/v0.10.0-beta.2). Close the app and run these commands in the download folder.
 
 ```sh
-sha256sum --check LocalLlm-0.10.0-beta.1.sha256 &&
-flatpak install --user --reinstall --bundle ./LocalLlm-0.10.0-beta.1.flatpak &&
+sha256sum --check LocalLlm-0.10.0-beta.2.sha256 &&
+flatpak install --user --reinstall --bundle ./LocalLlm-0.10.0-beta.2.flatpak &&
 flatpak run --user io.github.secure_code_jpg.LocalLlm
 ```
 
@@ -58,7 +58,7 @@ The development build recognizes only the [catalog](catalog/models.json) filenam
 
 CPU mode uses preset context and response limits, greedy decoding and up to eight available CPU threads. A notice reports when older turns are omitted. New chat starts with an empty context. The Search preset also works offline for ordinary chat.
 
-On the development branch, Fast, Medium and Large skip processing earlier tokens when the whole previous turn still matches the start of the next prompt. Keep the model loaded for this to help. A line under replies shows model time to the first token, generation speed when measurable and how many prompt tokens were reused on a hit. Loading, web requests and Lucy’s query planning are outside the answer timing. Lucy always starts each pass fresh.
+Fast, Medium and Large skip processing earlier tokens when the whole previous turn still matches the start of the next prompt. Keep the model loaded for this to help. A line under replies shows model time to the first token, generation speed when measurable and how many prompt tokens were reused on a hit. Loading, web requests and Lucy’s query planning are outside the answer timing. Lucy always starts each pass fresh.
 
 ## Chat workflow
 
