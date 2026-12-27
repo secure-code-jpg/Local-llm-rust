@@ -62,9 +62,15 @@ fn validate(response: &Response<Body>, offset: u64, size: u64) -> Result<Headers
     })
 }
 
-fn transport(error: ureq::Error) -> Failure {
+fn transport(url: &url::Url, error: ureq::Error) -> Failure {
+    let Some(host) = url.domain().and_then(destination::approved) else {
+        return Failure::Redirect;
+    };
     match error {
-        ureq::Error::HostNotFound => Failure::Dns,
+        ureq::Error::HostNotFound | ureq::Error::Timeout(ureq::Timeout::Resolve) => {
+            Failure::Dns(host)
+        }
+        ureq::Error::Other(e) if e.is::<destination::BlockedAddress>() => Failure::Blocked(host),
         ureq::Error::Timeout(_) => Failure::Timeout,
         ureq::Error::Io(e) if e.kind() == io::ErrorKind::TimedOut => Failure::Timeout,
         ureq::Error::Tls(_) | ureq::Error::Rustls(_) => Failure::Tls,
@@ -84,7 +90,7 @@ fn open(
     }
     let mut url = destination::origin(pin).map_err(|_| Failure::Redirect)?;
     for hop in 0..=4 {
-        let response = get(&url, job.offset).map_err(transport)?;
+        let response = get(&url, job.offset).map_err(|err| transport(&url, err))?;
         if matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
             if hop == 4 {
                 break;
@@ -175,7 +181,34 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use local_llm_core::Model;
+    use local_llm_core::{Model, downloads::DownloadHost};
+
+    #[test]
+    fn dns_errors_identify_the_failed_hop_without_returning_the_url() {
+        let job = Download {
+            model: Model::Fast,
+            offset: 0,
+        };
+        assert!(matches!(
+            open(&job, |_, _| Err(ureq::Error::HostNotFound)),
+            Err(Failure::Dns(DownloadHost::Hub))
+        ));
+        let result = open(&job, |url, _| {
+            if url.domain() == Some(DownloadHost::Hub.domain()) {
+                Ok(Response::builder()
+                    .status(302)
+                    .header("location", "https://us.aws.cdn.hf.co/test?dummy=1")
+                    .body(Body::builder().data(b""))
+                    .unwrap())
+            } else {
+                Err(ureq::Error::Other(Box::new(destination::BlockedAddress)))
+            }
+        });
+        assert!(matches!(
+            result,
+            Err(Failure::Blocked(DownloadHost::Delivery))
+        ));
+    }
 
     #[test]
     fn resume_requires_exact_range_and_length_before_sending_any_bytes() {

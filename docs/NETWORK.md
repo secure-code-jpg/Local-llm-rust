@@ -59,6 +59,10 @@ Use one canonical parser and the same validated endpoint for display and transpo
 
 Resolve only inside an approved helper. Check all candidate addresses on every hop, including IPv4-mapped IPv6. Reject private, loopback, link-local, multicast, unspecified, reserved, metadata and other non-global destinations outside the exact preset. Connect only to validated results without a second uncontrolled resolution. Retain the original hostname for SNI, certificate and Host verification. Use strict TLS and no environment proxy. Maintain tests for address parsing, mixed results and rebinding. Restrict signed parameters to the approved HTTPS delivery flow.
 
+The connector keeps up to 16 distinct public addresses in resolver order, reserving a place for the other IP family if it appears after the array fills. Check every answer, even those beyond the connection limit. One forbidden address rejects the entire lookup. No fallback resolver or additional destination is used.
+
+For model downloads, a lookup failure means the system resolver did not provide an address in time. A blocked address means the resolver returned a forbidden destination. Both messages identify the affected catalog host. Check local DNS, VPN or filtering rules for that name. Keep the raw addresses and signed links private.
+
 ## Enforcing offline mode
 
 An in-app offline lock cancels live transfers and rejects new approvals. It never changes Flatpak permissions. Treat a missing or uncertain OS grant as disabled. For an independent OS block, fully quit, apply the following override and relaunch.

@@ -108,10 +108,27 @@ pub struct Headers {
     pub etag: Option<String>,
 }
 
+/// Only these fixed names may be shown when a download fails.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum DownloadHost {
+    Hub,
+    Delivery,
+}
+
+impl DownloadHost {
+    pub const fn domain(self) -> &'static str {
+        match self {
+            Self::Hub => "huggingface.co",
+            Self::Delivery => "us.aws.cdn.hf.co",
+        }
+    }
+}
+
 /// Keep remote text, signed URLs and OS diagnostics out of the control plane.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Failure {
-    Dns,
+    Dns(DownloadHost),
+    Blocked(DownloadHost),
     Connect,
     Tls,
     Http(u16),

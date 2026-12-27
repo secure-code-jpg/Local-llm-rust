@@ -2,7 +2,7 @@
 use eframe::egui::{Button, Ui};
 use local_llm_core::{
     cpu::Client,
-    downloads::{Failure, Local, MODELS, Problem, Request, Status},
+    downloads::{DownloadHost, Failure, Local, MODELS, Problem, Request, Status},
 };
 use std::sync::mpsc::SyncSender;
 
@@ -65,7 +65,12 @@ impl Downloads {
             let i = job.model as usize;
             let size = self.status.sizes[i];
             ui.horizontal_wrapped(|ui| {
-                ui.label(format!("{} · huggingface.co → us.aws.cdn.hf.co", NAMES[i]));
+                ui.label(format!(
+                    "{} · {} → {}",
+                    NAMES[i],
+                    DownloadHost::Hub.domain(),
+                    DownloadHost::Delivery.domain()
+                ));
                 if job.received == size {
                     ui.label("Verifying…");
                 } else {
@@ -96,7 +101,20 @@ impl Downloads {
                 Problem::Storage => "Could not save the file. Check storage permissions.",
                 Problem::Integrity => "File or validator mismatch. Restart the download.",
                 Problem::Helper => "The isolated downloader stopped before replying.",
-                Problem::Download(Failure::Dns) => "DNS failed or returned a blocked address.",
+                Problem::Download(Failure::Dns(host)) => {
+                    ui.label(format!(
+                        "DNS lookup failed for {}. Check your DNS or VPN settings.",
+                        host.domain()
+                    ));
+                    return;
+                }
+                Problem::Download(Failure::Blocked(host)) => {
+                    ui.label(format!(
+                        "DNS returned a private or reserved address for {}. Check DNS filtering.",
+                        host.domain()
+                    ));
+                    return;
+                }
                 Problem::Download(Failure::Connect) => "Could not connect to the model server.",
                 Problem::Download(Failure::Tls) => "Could not establish a secure TLS connection.",
                 Problem::Download(Failure::Redirect) => {

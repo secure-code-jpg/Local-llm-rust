@@ -1,5 +1,6 @@
 //! The URL passed to TLS keeps the reviewed hostname. Only the connector gets
 //! the validated addresses. Never hand it an unvalidated fallback resolver.
+use local_llm_core::downloads::DownloadHost;
 use std::{
     net::{IpAddr, SocketAddr, ToSocketAddrs},
     sync::mpsc::{RecvTimeoutError, sync_channel},
@@ -18,10 +19,12 @@ use url::Url;
 
 const CONNECT: Duration = Duration::from_secs(10);
 const IDLE: Duration = Duration::from_secs(60);
-const HUB: &str = "huggingface.co";
+const HUB: &str = DownloadHost::Hub.domain();
 
-fn approved(host: &str) -> bool {
-    matches!(host, HUB | "us.aws.cdn.hf.co")
+pub fn approved(host: &str) -> Option<DownloadHost> {
+    [DownloadHost::Hub, DownloadHost::Delivery]
+        .into_iter()
+        .find(|server| host == server.domain())
 }
 
 pub fn origin(pin: &storage::Artifact) -> Result<Url, ()> {
@@ -35,7 +38,7 @@ pub fn origin(pin: &storage::Artifact) -> Result<Url, ()> {
 pub fn redirect(raw: &str) -> Result<Url, ()> {
     let url = Url::parse(raw).map_err(|_| ())?;
     if url.scheme() != "https"
-        || !url.domain().is_some_and(approved)
+        || url.domain().and_then(approved).is_none()
         || url.port().is_some()
         || !url.username().is_empty()
         || url.password().is_some()
@@ -77,6 +80,17 @@ fn public(ip: IpAddr) -> bool {
 }
 
 #[derive(Debug)]
+pub struct BlockedAddress;
+
+impl std::fmt::Display for BlockedAddress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("blocked DNS answer")
+    }
+}
+
+impl std::error::Error for BlockedAddress {}
+
+#[derive(Debug)]
 struct CheckedDns(Option<Url>);
 
 impl CheckedDns {
@@ -86,10 +100,21 @@ impl CheckedDns {
     ) -> Result<ResolvedSocketAddrs, Error> {
         let mut approved = self.empty();
         for addr in addresses {
-            if addr.port() != 443 || !public(addr.ip()) || approved.len() >= 16 {
-                return Err(Error::HostNotFound);
+            // Validate the entire answer even after ureq's fixed array fills.
+            // A late private address must still reject the whole lookup.
+            if addr.port() != 443 || !public(addr.ip()) {
+                return Err(Error::Other(Box::new(BlockedAddress)));
             }
-            approved.push(addr);
+            if approved.contains(&addr) {
+                continue;
+            }
+            // Keep the resolver's order and a route for each address family.
+            if approved.try_push(addr).is_err()
+                && approved.iter().all(|a| a.is_ipv4() != addr.is_ipv4())
+                && let Some(last) = approved.last_mut()
+            {
+                *last = addr;
+            }
         }
         if approved.is_empty() {
             return Err(Error::HostNotFound);
@@ -111,7 +136,7 @@ impl Resolver for CheckedDns {
                 return Ok(local);
             }
             SEARCH_CONNECT
-        } else if approved(host) {
+        } else if approved(host).is_some() {
             CONNECT
         } else {
             return Err(Error::HostNotFound);
@@ -174,6 +199,25 @@ pub fn agent() -> Agent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_dns_answers_are_bounded_but_checked_to_the_end() {
+        let dns = CheckedDns(None);
+        let first = SocketAddr::from(([1, 1, 1, 1], 443));
+        let v6 = "[2606:4700:4700::1111]:443".parse().unwrap();
+        let answers = std::iter::repeat_n(first, 20)
+            .chain((2..=20).map(|n| SocketAddr::from(([1, 1, 1, n], 443))))
+            .chain([v6]);
+        let selected = dns.validate(answers.clone()).unwrap();
+        assert_eq!(selected.len(), 16);
+        assert_eq!(selected[0], first);
+        assert_eq!(selected[1], SocketAddr::from(([1, 1, 1, 2], 443)));
+        assert!(selected.contains(&v6));
+        assert!(matches!(
+            dns.validate(answers.chain([SocketAddr::from(([127, 0, 0, 1], 443))])),
+            Err(Error::Other(e)) if e.is::<BlockedAddress>()
+        ));
+    }
 
     #[test]
     fn no_ambient_proxy_redirect_or_mixed_answer() {

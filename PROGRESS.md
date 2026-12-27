@@ -2,6 +2,12 @@
 
 **4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. CPU remains the default while hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Chat requires an installed model. Keyboard and idle behavior on Sway still need confirmation.
 
+## Step 06 · DNS results for model downloads
+
+- **Fixed.** The previous resolver rejected every answer with more than 16 entries, including duplicates. The worker now retains a bounded set of distinct public addresses and checks the complete response. A private or reserved address anywhere still blocks the request. The UI distinguishes resolution failure from a blocked address and names the affected host.
+- **Checked.** Reproduced the old rejection with the transfer binary in an isolated network namespace using synthetic resolver results. The new worker reached the connection stage with 17 public addresses or repeated answers. Empty results and a private address after the 17 public ones produced distinct failures. 31 targeted Rust tests, formatting and strict Clippy passed.
+- **Next.** Verify the installed Fast transfer and retry on the affected desktop. The previous combined message cannot establish the desktop's DNS response.
+
 ## Steps 02 and 06 · Secureblue startup and model transfers
 
 - **Changed.** Accept Secureblue’s existing read-only OS override only for the outer process with its matching hardened_malloc library. Keep the child profiles free of host mounts and unset the inaccessible preload in portal spawns. The manifest and approved network destinations are unchanged.
