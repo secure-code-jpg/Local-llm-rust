@@ -162,14 +162,9 @@ mod tests {
 
     #[test]
     fn presets_count_generation_prefix_and_only_keep_complete_pairs() -> Result<(), Finish> {
-        for (model, suffix) in [
-            (Fast, "<think>\n\n</think>\n\n"),
-            (Medium, "<think>\n\n</think>\n\n"),
-            (Search, ""),
-            (Large, "<think>\n\n</think>\n\n"),
-        ] {
+        for model in [Fast, Search, Medium, Large] {
             let expected =
-                format!("<|im_start|>user\nx<|im_end|>\n<|im_start|>assistant\n{suffix}");
+                "<|im_start|>user\nx<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
             let mut buf = vec![0; expected.len()];
             let encode = |s: &str, b: &mut [u8]| {
                 b.get_mut(..s.len())?.copy_from_slice(s.as_bytes());
