@@ -4,6 +4,18 @@ Local LLM is a Wayland-only Flatpak for Linux. It uses Rust and egui for the int
 
 **Development preview.** No model weights are bundled. The installed Fast model has [answered offline, stopped and unloaded](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949). The [installed Search and Large check](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52113726569) confirmed a local search result, visible text from both models, a completed Large answer and clean unloads. Medium, full desktop behavior and Intel graphics still need [verification](PROGRESS.md). Chat stays in memory. Sending a message with **Search** selected uses the web when online.
 
+## Install the web search beta
+
+Download the Flatpak and checksum from [v0.10.0-beta.1](https://github.com/secure-code-jpg/Local-llm-rust/releases/tag/v0.10.0-beta.1). Close the app and run these commands in the download folder.
+
+```sh
+sha256sum --check LocalLlm-0.10.0-beta.1.sha256 &&
+flatpak install --user --reinstall --bundle ./LocalLlm-0.10.0-beta.1.flatpak &&
+flatpak run --user io.github.secure_code_jpg.LocalLlm
+```
+
+Choose **Search** in Chat and press Enter to [ask Lucy about the web](#ask-lucy-about-the-web). Version 0.9 uses the older manual search workflow.
+
 ## Install from source
 
 Use x86-64 Linux, a Wayland session and the Freedesktop 26.08 runtime. The tested host is Flatpak 1.18.6. Isolation requires spawn portal version 8 or later and a filtered session bus. Follow the [build instructions](docs/BUILD.md#build-the-preview) to prepare sources and build a local candidate. From that checkout, verify and install it, then start with network access revoked.
