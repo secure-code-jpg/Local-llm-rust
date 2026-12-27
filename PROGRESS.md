@@ -6,7 +6,8 @@
 
 - **Fixed.** The previous resolver rejected every answer with more than 16 entries, including duplicates. The worker now retains a bounded set of distinct public addresses and checks the complete response. A private or reserved address anywhere still blocks the request. The UI distinguishes resolution failure from a blocked address and names the affected host.
 - **Checked.** Reproduced the old rejection with the transfer binary in an isolated network namespace using synthetic resolver results. The new worker reached the connection stage with 17 public addresses or repeated answers. Empty results and a private address after the 17 public ones produced distinct failures. 31 targeted Rust tests, formatting and strict Clippy passed.
-- **Next.** Verify the installed Fast transfer and retry on the affected desktop. The previous combined message cannot establish the desktop's DNS response.
+- **Installed.** The [live Fast run](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52079355822) downloaded and verified the model, completed ten offline CPU cycles and confirmed network denial. The [standard build](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52079356988) and the separate isolated search test passed.
+- **Next.** Retry on the affected desktop. The previous combined message cannot establish the desktop's DNS response.
 
 ## Steps 02 and 06 · Secureblue startup and model transfers
 
