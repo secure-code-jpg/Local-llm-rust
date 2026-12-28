@@ -3,6 +3,19 @@
 use std::io;
 use std::os::fd::{FromRawFd, OwnedFd};
 
+/// Prevent unrelated descriptors inherited by the single-threaded host
+/// launcher from reaching an exec. The launcher then enables only the
+/// pins for the next bubblewrap invocation. Every child still checks its fds.
+pub fn isolate_descriptors() -> io::Result<()> {
+    // SAFETY: Linux close_range takes only scalar arguments. CLOEXEC marks
+    // descriptors for a future exec, never closes a live Rust-owned handle,
+    // and leaves the three standard streams untouched.
+    if unsafe { libc::close_range(3, u32::MAX, libc::CLOSE_RANGE_CLOEXEC as i32) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 pub(super) fn start() -> io::Result<()> {
     // /proc/self/fd lists the directory iterator itself. There can be
     // at most three other entries. After dropping the iterator, require

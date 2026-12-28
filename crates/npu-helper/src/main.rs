@@ -149,12 +149,10 @@ fn isolated() -> Command {
 
 // The launcher is single-threaded. Make only this child's pins inheritable,
 // then close them before spawning another process. Bubblewrap consumes each fd.
-fn spawn(mut c: Command, pins: impl IntoIterator<Item = File>) -> io::Result<Child> {
-    let files = pins.into_iter();
-    let mut held = Vec::with_capacity(3);
-    for file in files {
-        fcntl_setfd(&file, FdFlags::empty())?;
-        held.push(file);
+fn spawn<const N: usize>(mut c: Command, pins: [File; N]) -> io::Result<Child> {
+    sandbox::isolate_descriptors()?;
+    for file in &pins {
+        fcntl_setfd(file, FdFlags::empty())?;
     }
     c.spawn()
 }
@@ -167,6 +165,8 @@ fn bind(c: &mut Command, file: &File, dest: &str, write: bool) {
 
 fn writer(exe: &Path, pins: &[File; 3], watch: bool) -> Command {
     let mut c = isolated();
+    // The parent may log to a journal socket. The child must only see pipes.
+    c.stderr(Stdio::piped());
     c.arg("--ro-bind").arg(exe).arg("/broker");
     bind(&mut c, &pins[0], "/input", false);
     bind(&mut c, &pins[1], "/results", true);
@@ -253,7 +253,8 @@ fn ui() -> io::Result<Command> {
         "--unset-env=DISPLAY",
     ])
     .arg(format!("--env=WAYLAND_DISPLAY={display}"))
-    .args(["--command=local-llm-ui", APP]);
+    .args(["--command=local-llm-ui", APP])
+    .stderr(Stdio::piped());
     Ok(c)
 }
 
@@ -303,10 +304,9 @@ fn run() -> io::Result<()> {
         .open(DEVICE)
         .map_err(|_| io::Error::other("permission denied opening the Intel NPU"))?;
     if mode.as_deref() == Some("check".as_ref()) {
-        let status = worker(&engine, None, model)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .status()?;
+        let mut probe = worker(&engine, None, model);
+        probe.stdin(Stdio::null()).stdout(Stdio::null());
+        let status = spawn(probe, [])?.wait()?;
         ensure(
             status.success(),
             "NPU discovery failed. Check bubblewrap user namespaces, Level Zero and Intel NPU drivers",
@@ -347,11 +347,11 @@ fn run() -> io::Result<()> {
     };
     let mut worker = spawn(backend, [weights])?;
     front.stdin(responses).stdout(send);
-    // systemd journal descriptors are sockets. The broker accepts pipes only.
-    if agent.is_some() {
-        front.stderr(Stdio::piped());
-    }
-    let result = spawn(front, scoped.into_iter().flatten()).and_then(|mut child| {
+    let child = match scoped {
+        Some(pins) => spawn(front, pins),
+        None => spawn(front, []),
+    };
+    let result = child.and_then(|mut child| {
         if let Some(mut errors) = child.stderr.take() {
             io::copy(&mut errors, &mut io::stderr().lock())?;
         }
@@ -400,6 +400,7 @@ mod tests {
         fs::create_dir_all(&config)?;
         fs::create_dir(&input)?;
         fs::create_dir(&output)?;
+        fs::set_permissions(&input, fs::Permissions::from_mode(0o700))?;
         fs::set_permissions(&output, fs::Permissions::from_mode(0o700))?;
         let policy = config.join("agent.json");
         fs::write(
@@ -409,6 +410,7 @@ mod tests {
         )?;
         fs::set_permissions(&policy, fs::Permissions::from_mode(0o600))?;
         fs::write(input.join("doc.txt"), "example")?;
+        fs::set_permissions(input.join("doc.txt"), fs::Permissions::from_mode(0o600))?;
         fs::write(output.join("keep.txt"), "keep")?;
         let pins = scopes(home)?;
         let mut cmd = writer(&exe, &pins, false);
@@ -417,9 +419,21 @@ mod tests {
         let mut input = child.stdin.take().unwrap();
         let mut out = child.stdout.take().unwrap();
         let mut buf = vec![0; wire::PROMPT];
+        let mut request = || -> io::Result<Client> {
+            match wire::read(&mut out, &mut buf) {
+                Ok(frame) => Ok(frame),
+                Err(err) => {
+                    let status = child.wait()?;
+                    if let Some(errors) = child.stderr.take() {
+                        io::copy(&mut errors.take(1024), &mut io::stderr().lock())?;
+                    }
+                    Err(io::Error::other(format!("broker {status}: {err}")))
+                }
+            }
+        };
         let mut send_frame = |msg: Notice| send(&mut input, &msg, &mut [0; 1024]);
         send_frame(Notice::Npu(Model::Fast))?;
-        let Client::Cpu(req) = wire::read(&mut out, &mut buf)? else {
+        let Client::Cpu(req) = request()? else {
             panic!()
         };
         let Action::Load { generation, .. } = req.command else {
@@ -433,7 +447,7 @@ mod tests {
                 context: 2048,
             }),
         ))?;
-        let Client::Cpu(req) = wire::read(&mut out, &mut buf)? else {
+        let Client::Cpu(req) = request()? else {
             panic!()
         };
         let Action::Run { turn, prompt, .. } = req.command else {
