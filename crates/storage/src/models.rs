@@ -115,6 +115,21 @@ impl Stamp {
     }
 }
 
+/// The optional NPU sandbox receives one fixed read-only bind. Verify
+/// its identity before exposing the descriptor to native model parsers.
+pub fn verified_npu_model(id: ModelId, cancelled: impl FnMut() -> bool) -> io::Result<File> {
+    let file = files::open_storage(
+        std::path::Path::new("/weights.gguf"),
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
+    )?;
+    let pin = Pin::from(id);
+    let stamp = Stamp::read(&file, pin)?;
+    stamp.check_bound(&file)?;
+    pin.check(&file, io::sink(), cancelled)?;
+    stamp.check_bound(&file)?;
+    Ok(file)
+}
+
 pub struct Models {
     dir: Dir,
     verified: [Option<Stamp>; 4],

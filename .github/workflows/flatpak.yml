@@ -45,7 +45,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            appstream dbus-daemon desktop-file-utils elfutils flatpak flatpak-builder \
+            appstream bubblewrap dbus-daemon desktop-file-utils elfutils flatpak flatpak-builder \
             python3-dev libclang-dev libglib2.0-dev libseccomp-dev librsvg2-common libwayland-dev libxkbcommon-dev pkg-config weston xdg-desktop-portal
           rustup show active-toolchain
 
@@ -128,12 +128,20 @@ jobs:
           if [[ "$FAST_FIXTURE" = true ]]; then packaging/cpu-check.sh; fi
           TEST
 
+      - name: Build the optional Intel NPU companion and test its isolated file broker
+        run: |
+          cargo --config packaging/config.toml clippy --frozen -p inference --features intel-npu --bin local-llm-npu-worker -- -D warnings
+          cargo --config packaging/config.toml build --frozen -p local-llm-npu
+          timeout 30 cargo --config packaging/config.toml test --frozen -p local-llm-npu -- --ignored
+          packaging/npu.sh
+
       - name: Upload Flatpak bundle
         uses: actions/upload-artifact@v4
         with:
           name: LocalLlm-flatpak
           path: |
             dist/LocalLlm.flatpak
+            dist/LocalLlm-Intel-NPU.tar.gz
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 14

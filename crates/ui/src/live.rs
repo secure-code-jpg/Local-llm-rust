@@ -165,6 +165,7 @@ impl Cpu {
 
 pub struct Session {
     pub cpu: Cpu,
+    pub npu: bool,
     pub downloads: Downloads,
     pub selected: usize,
     pub note: Cow<'static, str>,
@@ -183,6 +184,7 @@ pub struct Session {
 impl Session {
     pub fn new(tx: mpsc::SyncSender<Client>, status: Status) -> Self {
         let mut session = Self {
+            npu: false,
             downloads: Downloads::new(tx.clone()),
             selected: Model::Medium as usize,
             cpu: Cpu {
@@ -230,6 +232,9 @@ impl Session {
     }
 
     pub fn status(&self) -> &'static str {
+        if self.npu && self.cpu.blocked {
+            return "NPU disconnected";
+        }
         self.cpu.status().unwrap_or(if self.loaded.is_some() {
             "Ready"
         } else if self.unloaded {
@@ -330,6 +335,9 @@ impl Session {
                 }
             } else if let Some((_, answer)) = self.turns.last_mut() {
                 let before = answer.len();
+                if text.len() > local_llm_core::cpu::ANSWER.saturating_sub(before) {
+                    std::process::exit(1);
+                }
                 if let Some(filter) = self.cpu.web.answer.as_mut() {
                     filter.push(&text, answer);
                 } else {
@@ -474,7 +482,9 @@ impl Session {
                 cpu.stopping = false;
                 let lost_gpu = cpu.placement.take().is_some_and(|p| p.gpu_layers > 0);
                 if let Some(reason) = failed {
-                    self.note = if lost_gpu && reason == LoadError::Worker {
+                    self.note = if self.npu && reason == LoadError::Device {
+                        "Intel AI Boost unavailable. Check the Intel NPU driver and Level Zero runtime.".into()
+                    } else if lost_gpu && !self.npu && reason == LoadError::Worker {
                         cpu.vulkan = false;
                         "Vulkan stopped. Retry on CPU when ready.".into()
                     } else {
@@ -496,10 +506,19 @@ impl Session {
 
 pub fn connect(ctx: egui::Context, start: Instant) -> io::Result<Arc<Mutex<Session>>> {
     let (tx, rx) = mpsc::sync_channel(4);
-    let Notice::Inventory(status) = wire::read(io::stdin().lock(), &mut [0; 1024])? else {
-        return Err(io::ErrorKind::InvalidData.into());
+    let session = match wire::read::<Notice>(io::stdin().lock(), &mut [0; 1024])? {
+        Notice::Inventory(status) => Session::new(tx, status),
+        Notice::Npu(model) => {
+            let mut status = Status::default();
+            status.files[model as usize] = local_llm_core::downloads::Local::Present;
+            let mut session = Session::new(tx, status);
+            session.npu = true;
+            session.cpu.vulkan = false;
+            session
+        }
+        _ => return Err(io::ErrorKind::InvalidData.into()),
     };
-    let session = Arc::new(Mutex::new(Session::new(tx, status)));
+    let session = Arc::new(Mutex::new(session));
     let shared = session.clone();
     thread::spawn(move || {
         let mut buf = vec![0; wire::PROMPT + 4];
@@ -518,6 +537,14 @@ pub fn connect(ctx: egui::Context, start: Instant) -> io::Result<Arc<Mutex<Sessi
             if s.closed {
                 return;
             }
+            if s.npu
+                && matches!(
+                    report,
+                    Notice::Inventory(_) | Notice::Search(..) | Notice::Npu(_)
+                )
+            {
+                std::process::exit(1);
+            }
             let token = matches!(report, Notice::Worker(_, Reply::Text(..)));
             let pending = s.reveal.is_some();
             match report {
@@ -531,6 +558,16 @@ pub fn connect(ctx: egui::Context, start: Instant) -> io::Result<Arc<Mutex<Sessi
             if repaint {
                 ctx.request_repaint();
             }
+        }
+        let mut s = shared.lock().unwrap();
+        if s.npu {
+            s.cpu.generation = None;
+            s.cpu.placement = None;
+            s.cpu.blocked = true;
+            s.note="Intel NPU worker stopped. Run local-llm-npu check and check available memory, then reopen NPU chat.".into();
+            drop(s);
+            ctx.request_repaint();
+            return;
         }
         std::process::exit(1);
     });

@@ -19,6 +19,15 @@ name = "local-llm-vulkan"
 path = "src/vulkan.rs"
 test = false
 
+[features]
+intel-npu = ["engine-sys/intel-npu"]
+
+[[bin]]
+name = "local-llm-npu-worker"
+path = "src/npu.rs"
+required-features = ["intel-npu"]
+test = false
+
 [dependencies]
 engine-sys = { path = "../engine-sys" }
 storage = { path = "../storage" }

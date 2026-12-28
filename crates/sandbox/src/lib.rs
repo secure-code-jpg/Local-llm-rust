@@ -153,6 +153,88 @@ pub fn pin(path: &std::path::Path) -> Result<std::fs::File> {
     Ok(file)
 }
 
+/// Extra Linux x86-64 restrictions for the file broker. Publication is a
+/// hard link from an unnamed, completed O_TMPFILE. It never replaces a name.
+pub fn create_only() -> Result<()> {
+    use libseccomp::ScmpCompareOp::MaskedEqual;
+    let mut filter = ScmpFilterContext::new(ScmpAction::Allow).map_err(|_| "writer filter")?;
+    filter
+        .set_act_badarch(ScmpAction::KillProcess)
+        .and_then(|f| f.set_ctl_tsync(true))
+        .map_err(|_| "writer TSYNC")?;
+    for name in [
+        "creat",
+        "openat2",
+        "unlink",
+        "unlinkat",
+        "rename",
+        "renameat",
+        "renameat2",
+        "truncate",
+        "ftruncate",
+        "mkdir",
+        "mkdirat",
+        "rmdir",
+        "symlink",
+        "symlinkat",
+        "mknod",
+        "mknodat",
+        "chmod",
+        "fchmod",
+        "fchmodat",
+        "fchmodat2",
+        "chown",
+        "lchown",
+        "fchown",
+        "fchownat",
+        "setxattr",
+        "lsetxattr",
+        "fsetxattr",
+        "removexattr",
+        "lremovexattr",
+        "fremovexattr",
+        "utime",
+        "utimes",
+        "futimesat",
+        "utimensat",
+        "link",
+        "mount_setattr",
+        "move_mount",
+        "open_tree",
+        "fsopen",
+        "fsconfig",
+        "fsmount",
+        "fspick",
+    ] {
+        filter
+            .add_rule(DENY, syscall(name)?)
+            .map_err(|_| "writer rule")?;
+    }
+    for (name, arg) in [("open", 1), ("openat", 2)] {
+        // The kernel rejects the internal __O_TMPFILE bit without O_DIRECTORY.
+        let tmp = libc::O_TMPFILE & !libc::O_DIRECTORY;
+        for (mask, value) in [
+            (libc::O_TRUNC, libc::O_TRUNC),
+            (libc::O_CREAT, libc::O_CREAT),
+            (tmp | libc::O_WRONLY, libc::O_WRONLY),
+            (tmp | libc::O_RDWR, libc::O_RDWR),
+        ] {
+            filter
+                .add_rule_conditional(
+                    DENY,
+                    syscall(name)?,
+                    &[ScmpArgCompare::new(
+                        arg,
+                        MaskedEqual(mask as u64),
+                        value as u64,
+                    )],
+                )
+                .map_err(|_| "writer flags")?;
+        }
+    }
+    filter.load().map_err(|_| "writer filter load")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

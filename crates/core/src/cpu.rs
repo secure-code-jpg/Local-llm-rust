@@ -1,6 +1,6 @@
 //! Bounded text-only inference protocol. Model identity travels separately from text.
 use super::{
-    Command, Id, downloads, search,
+    Command, Id, Model, downloads, search,
     wire::{self, Direction, Message},
 };
 use serde::{Deserialize, Serialize};
@@ -222,18 +222,20 @@ impl<S: Serialize + AsRef<str>> Message for Reply<S> {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub enum Notice {
+pub enum Notice<S = String> {
+    Npu(Model),
     Inventory(downloads::Status),
     Search(u64, search::Outcome),
-    Worker(Id, Reply),
+    Worker(Id, Reply<S>),
     IdleExpired(Id),
     ExitUnconfirmed(Id),
     Exited(Id, Option<LoadError>),
 }
-impl Message for Notice {
+impl<S: Serialize + AsRef<str>> Message for Notice<S> {
     const DIRECTION: Direction = Direction::ToUi;
     fn valid(&self, size: usize) -> bool {
         match self {
+            Self::Npu(model) => matches!(model, Model::Fast | Model::Medium),
             Self::Worker(_, Reply::Planned(_) | Reply::LoadFailed(_)) => false,
             Self::Worker(_, reply) => reply.valid(size),
             Self::Search(_, result) => search::valid_outcome(result),

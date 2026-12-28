@@ -4,6 +4,10 @@ Local LLM is a Wayland-only Flatpak for Linux. It uses Rust and egui for the int
 
 **Development preview.** No model weights are bundled. The installed Fast model has [answered offline, stopped and unloaded](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949). The [installed Search and Large check](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52113726569) confirmed a local search result, visible text from both models, a completed Large answer and clean unloads. Medium, full desktop behavior and Intel graphics still need [verification](PROGRESS.md). Chat stays in memory. Sending a message with **Search** selected uses the web when online.
 
+## Optional Intel AI Boost
+
+The [NPU companion](docs/NPU.md) adds offline Fast or Medium chat and a separate opt-in agent for short text files. The agent sleeps between changes and can create new text reports only in an approved results folder. The Flatpak keeps its existing permissions. Physical NPU tests are pending.
+
 ## Install the latest beta
 
 Download the Flatpak and checksum from [v0.10.0-beta.3](https://github.com/secure-code-jpg/Local-llm-rust/releases/tag/v0.10.0-beta.3). Close the app and run these commands in the download folder.

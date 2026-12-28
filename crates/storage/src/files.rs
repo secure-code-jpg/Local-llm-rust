@@ -25,7 +25,7 @@ fn home_is_var_home() -> bool {
         .is_ok_and(|len| matches!(&target[..len], b"var/home" | b"/var/home"))
 }
 
-pub(super) fn open_storage(path: &Path, flags: OFlags) -> io::Result<File> {
+pub fn open_storage(path: &Path, flags: OFlags) -> io::Result<File> {
     if !path.is_absolute() || path.components().any(|c| c == Component::ParentDir) {
         return Err(ErrorKind::InvalidInput.into());
     }

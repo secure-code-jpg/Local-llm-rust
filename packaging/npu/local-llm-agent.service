@@ -1,0 +1,19 @@
+[Unit]
+Description=Local LLM offline Intel NPU folder agent
+StartLimitIntervalSec=30min
+StartLimitBurst=3
+
+[Service]
+Type=exec
+ExecStart=%h/.local/lib/local-llm-npu/local-llm-npu watch
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+LimitCORE=0
+Restart=on-failure
+RestartSec=2min
+TimeoutStopSec=10s
+
+[Install]
+WantedBy=default.target

@@ -2,6 +2,12 @@
 
 **4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. Intel Vulkan is preferred by default with CPU fallback. Physical hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Chat requires an installed model. Keyboard and idle behavior on Sway still need confirmation.
 
+## Steps 07, 13 and 14 · Optional Intel NPU companion
+
+- **Implemented, hardware gate open.** Added separate offline NPU chat and a Fast-only event-driven document agent. Full placement is required. The CPU and Vulkan workers share the existing decoder with this new isolated worker. Flatpak grants are unchanged. See [setup, constraints and controls](docs/NPU.md).
+- **Checked locally.** Both helper binaries built against the pinned headers and libraries. Strict workspace and NPU Clippy, workspace tests and a separate bubblewrap broker test passed. A simulated response containing a relative path became report text. The original stayed intact. The checks cover duplicate inputs, hard links, symlinks and refusal to replace a report. A device check on a machine without an accelerator reported it unavailable.
+- **Next.** Check the installed Flatpak UI and packaged helper in CI. On physical Intel AI Boost hardware, run discovery, complete Fast and Medium turns and confirm power, memory release, file notification and service behavior across idle periods. No hardware performance or long-run claim yet.
+
 ## Steps 04, 07 and 11 · Continuous chat display
 
 - **Changed.** Separate visibility from keyboard focus for streaming while keeping the background unload timer. Pace only the displayed prefix of a burst over a few frames. The reader keeps draining output, Stop stays immediate and the display sleeps when caught up. Lucy waits for the first valid source number and checks each later citation incrementally. Sources appear above the reply to keep the newest line in view.

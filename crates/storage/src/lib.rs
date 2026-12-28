@@ -38,10 +38,11 @@ pub fn artifact(id: ModelId) -> &'static Artifact {
 }
 
 mod files;
+pub use files::open_storage;
 mod models;
 mod state;
 
-pub use models::{Binding, Handoff, Models, Staged};
+pub use models::{Binding, Handoff, Models, Staged, verified_npu_model};
 pub use state::{ChatId, Settings, State, Transcript, Turn};
 
 use std::{env, fs::File, io, path::Path};

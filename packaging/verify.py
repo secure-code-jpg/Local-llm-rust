@@ -131,15 +131,21 @@ def report_idle(proc, label, before):
         print(f"{label} idle 60s {role} {cpu:.2f}% of one CPU, {memory}")
 
 
-def check_window(run, *, offline, measure=True, crash_marker=None):
+def check_window(run, *, offline, measure=True, crash_marker=None, npu=False):
     # Only retain a temporary client trace. Never print a raw trace in CI.
     with tempfile.TemporaryFile() as trace:
         start = time.monotonic()
         proc = subprocess.Popen(
             [*run, "--env=WAYLAND_DEBUG=client", APP],
             start_new_session=True, stderr=trace, stdout=subprocess.DEVNULL,
+            stdin=subprocess.PIPE if npu else None,
         )
         try:
+            if npu:
+                # The real offline Flatpak UI with only a synthetic worker greeting.
+                frame = b'{"V1":["ToUi",{"Npu":"fast"}]}'
+                proc.stdin.write(len(frame).to_bytes(4, "big") + frame)
+                proc.stdin.flush()
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 if proc.poll() is not None:
@@ -147,7 +153,10 @@ def check_window(run, *, offline, measure=True, crash_marker=None):
                     for reason in (b"Window isolation failed", b"isolated window failed",
                                    b"incompatible portal", b"cannot connect to filtered bus",
                                    b"app already running", b"portal rejected spawn",
-                                   b"could not open its Wayland window"):
+                                   b"could not open its Wayland window", b"unexpected sandbox mode",
+                                   b"unexpected display environment", b"session address inherited",
+                                   b"session bus exposed", b"unexpected device grants",
+                                   b"unexpected network or IPC grant", b"unexpected display grants"):
                         if reason in messages:
                             raise RuntimeError(reason.decode())
                     raise RuntimeError(f"Wayland preview exited with status {proc.returncode}")
@@ -233,6 +242,9 @@ def main():
             raise RuntimeError(f"{worker} must refuse direct launch")
     check_no_display()
     check_direct_launch()
+    check_window([*RUN, "--sandbox", "--socket=wayland", "--device=dri",
+                  "--command=local-llm-ui"], offline=True, measure=False, npu=True)
+    print("Offline Intel NPU chat surface committed with a synthetic greeting")
     check_window(RUN, offline=True)
     check_window(["flatpak", "run", "--user"], offline=False)
     print("B1: metadata, Wayland refusal and offline surface commit passed")

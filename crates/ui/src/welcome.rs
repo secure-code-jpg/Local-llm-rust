@@ -130,6 +130,9 @@ impl App {
         }
         ui.horizontal_wrapped(|ui| {
             for (i, label) in NAMES.iter().enumerate() {
+                if s.npu && i != s.selected {
+                    continue;
+                }
                 if ui
                     .add_enabled(!s.busy(), Button::new(*label).selected(s.selected == i))
                     .clicked()
@@ -327,6 +330,14 @@ impl App {
     }
     fn models(&mut self, ui: &mut Ui, s: &mut Session, now: Duration) {
         ui.heading("Models");
+        if s.npu {
+            ui.strong(NAMES[s.selected]);
+            hint(
+                ui,
+                "Only this model is mounted. Use the regular Local LLM window to download or manage models.",
+            );
+            return;
+        }
         let manage = !s.busy() && s.loaded.is_none();
         if !manage {
             hint(
@@ -427,6 +438,24 @@ impl App {
 
     fn settings(&mut self, ui: &mut Ui, s: &mut Session, now: Duration) {
         ui.heading("Settings");
+        if s.npu {
+            ui.strong("Intel AI Boost · OpenVINO");
+            hint(
+                ui,
+                "NPU only. This session has no internet, web search or file access. The model unloads after two idle minutes in the background.",
+            );
+            hint(
+                ui,
+                "The optional folder agent runs separately. Chat cannot change its permissions.",
+            );
+            return;
+        }
+        ui.label("Intel AI Boost");
+        hint(
+            ui,
+            "For offline NPU chat, install the optional helper and launch Local LLM · Intel NPU. Download Fast first.",
+        );
+        ui.separator();
         ui.checkbox(
             &mut s.cpu.vulkan,
             "Prefer Intel integrated graphics (Vulkan)",
@@ -541,7 +570,9 @@ impl App {
                 });
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
-                        RichText::new(if self.online(&s) || s.cpu.web.preparing() {
+                        RichText::new(if s.npu {
+                            "NPU · offline"
+                        } else if self.online(&s) || s.cpu.web.preparing() {
                             "Lucy · online"
                         } else if self.prefs.locked || !s.downloads.status.permitted {
                             "Local only"
@@ -552,7 +583,9 @@ impl App {
                     );
                     if let Some(p) = s.cpu.placement {
                         let model = s.loaded.map_or("Local", |i| NAMES[i]);
-                        let backend = if p.gpu_layers > 0 {
+                        let backend = if s.npu {
+                            "Intel AI Boost"
+                        } else if p.gpu_layers > 0 {
                             "Intel Vulkan"
                         } else if s.cpu.requested_vulkan {
                             "CPU fallback"
@@ -562,9 +595,10 @@ impl App {
                         hint(
                             ui,
                             format!(
-                                "{model}  /  {backend}  /  {}/{} GPU layers  /  {} tokens  /  {}",
+                                "{model}  /  {backend}  /  {}/{} {} layers  /  {} tokens  /  {}",
                                 p.gpu_layers,
                                 p.layers,
+                                if s.npu { "NPU" } else { "GPU" },
                                 p.context,
                                 s.status()
                             ),

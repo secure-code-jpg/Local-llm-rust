@@ -25,7 +25,7 @@ modules:
       - cp -r native/searxng /app/lib/searxng
       - install -Dm644 native/searxng/SearXNG-AGPL-3.0 /app/share/licenses/local-llm/SearXNG-AGPL-3.0
       - sh native.sh
-      - cargo build --frozen --release --workspace --exclude bindings
+      - cargo build --frozen --release --workspace --exclude bindings --exclude local-llm-npu
       - cargo test --frozen --release -p transfer -- --ignored --exact search::bundled::offline_engines
       - install -Dm755 target/release/local-llm-cpu /app/bin/local-llm-cpu
       - install -Dm755 target/release/local-llm-vulkan /app/bin/local-llm-vulkan

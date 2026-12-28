@@ -18,5 +18,23 @@ fn main() -> std::io::Result<()> {
         link("ggml-base");
         println!("cargo::rustc-link-arg-bin={bin}=-lstdc++");
     }
+    if std::env::var_os("CARGO_FEATURE_INTEL_NPU").is_some() {
+        let root = std::env::current_dir()?.join("../../native/npu");
+        for arg in [
+            "-lmeasure_npu",
+            "-lllama",
+            "-lggml",
+            "-lggml-base",
+            "-lstdc++",
+        ] {
+            println!("cargo::rustc-link-arg-bin=local-llm-npu-worker={arg}");
+        }
+        println!("cargo::rustc-link-search=native={}", root.display());
+        println!(
+            "cargo::rerun-if-changed={}/libmeasure_npu.a",
+            root.display()
+        );
+        println!("cargo::rustc-link-arg-bin=local-llm-npu-worker=-Wl,-rpath,$ORIGIN");
+    }
     Ok(())
 }

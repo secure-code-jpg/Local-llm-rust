@@ -75,6 +75,41 @@ fn intel_gpu() -> Result<ggml_backend_dev_t> {
     Err("Intel integrated Vulkan device unavailable")
 }
 
+#[cfg(feature = "intel-npu")]
+fn intel_npu() -> Result<ggml_backend_dev_t> {
+    // SAFETY: The two fixed libraries are from the same pinned read-only
+    // bundle as libllama. The registry retains the libraries, devices and
+    // NUL-terminated descriptions until process exit. No plugin search.
+    unsafe {
+        static LOADED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*LOADED.get_or_init(|| {
+            !ggml_backend_load(c"/engine/libggml-cpu-haswell.so".as_ptr()).is_null()
+                && !ggml_backend_load(c"/engine/libggml-openvino.so".as_ptr()).is_null()
+        }) {
+            return Err("OpenVINO unavailable");
+        }
+        let reg = ggml_backend_reg_by_name(c"OPENVINO".as_ptr());
+        if !reg.is_null() {
+            for i in 0..ggml_backend_reg_dev_count(reg).min(16) {
+                let dev = ggml_backend_reg_dev_get(reg, i);
+                if dev.is_null() {
+                    continue;
+                }
+                let description = ggml_backend_dev_description(dev);
+                if !description.is_null() {
+                    let label = CStr::from_ptr(description).to_bytes();
+                    if label.starts_with(b"GGML_OPENVINO_DEVICE=NPU (selected) - ")
+                        || label.starts_with(b"GGML_OPENVINO_DEVICE=NPU.0 (selected) - ")
+                    {
+                        return Ok(dev);
+                    }
+                }
+            }
+        }
+    }
+    Err("Intel NPU unavailable")
+}
+
 impl<'a> Engine<'a> {
     /// A zero layer limit selects the independent CPU registry. Report the
     /// chosen limit before real allocations, even if a driver then aborts.
@@ -83,6 +118,33 @@ impl<'a> Engine<'a> {
         context: u32,
         stop: &'a AtomicBool,
         limit: u32,
+        planned: impl FnOnce(u32) -> Result<()>,
+    ) -> std::result::Result<Self, LoadError> {
+        Self::open(file, context, stop, limit, false, planned)
+    }
+
+    /// Run discovery in a disposable process. Upstream ggml aborts when
+    /// the requested device is missing, including on a driver mismatch.
+    #[cfg(feature = "intel-npu")]
+    pub fn check_npu() -> Result<()> {
+        intel_npu().map(|_| ())
+    }
+
+    #[cfg(feature = "intel-npu")]
+    pub fn load_npu(
+        file: &File,
+        context: u32,
+        stop: &'a AtomicBool,
+    ) -> std::result::Result<Self, LoadError> {
+        Self::open(file, context, stop, 257, true, |_| Ok(()))
+    }
+
+    fn open(
+        file: &File,
+        context: u32,
+        stop: &'a AtomicBool,
+        limit: u32,
+        npu: bool,
         planned: impl FnOnce(u32) -> Result<()>,
     ) -> std::result::Result<Self, LoadError> {
         if !(512..=8192).contains(&context) || limit > 257 {
@@ -100,7 +162,19 @@ impl<'a> Engine<'a> {
                 llama_backend_init();
             }
         });
-        let gpu = if limit == 0 {
+        // NPU execution uses one sequence, two host threads at most and
+        // the OpenVINO static prefill width. Never retry a partial placement.
+        let threads = if npu { threads.min(2) } else { threads };
+        let gpu = if npu {
+            #[cfg(feature = "intel-npu")]
+            {
+                intel_npu().map_err(|_| LoadError::Device)?
+            }
+            #[cfg(not(feature = "intel-npu"))]
+            {
+                return Err(LoadError::Device);
+            }
+        } else if limit == 0 {
             null_mut()
         } else {
             intel_gpu().map_err(|_| LoadError::Device)?
@@ -198,7 +272,16 @@ impl<'a> Engine<'a> {
         drop(full);
         let native_count = |n: u32| if n > 1 { n as i32 + skip } else { n as i32 };
         let mut selected = estimate;
+        if npu && estimate.gpu_layers != estimate.layers {
+            return Err(LoadError::Device);
+        }
         if estimate.gpu_layers > limit || !initial.fits(estimate.shared, estimate.device) {
+            if npu {
+                return Err(LoadError::Memory {
+                    required: estimate.shared,
+                    budget: initial.shared,
+                });
+            }
             let high = limit.min(estimate.gpu_layers.saturating_sub(1));
             largest(high, |n| {
                 let Ok(probe) = open(native_count(n), true) else {

@@ -12,5 +12,8 @@ doctest = false
 [lints.rust]
 unsafe_code = "deny"
 
+[features]
+intel-npu = []
+
 [dependencies]
 local-llm-core = { path = "../core" }

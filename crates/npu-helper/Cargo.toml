@@ -1,0 +1,22 @@
+[package]
+name = "local-llm-npu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+local-llm-core = { path = "../core" }
+storage = { path = "../storage" }
+sandbox = { path = "../sandbox" }
+rustix = { version = "=1.1.6", features = ["fs","process","event","time"] }
+sha2 = { version = "=0.11.3", default-features = false }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+
+[dev-dependencies]
+tempfile = { version = "=3.27.0", default-features = false }
