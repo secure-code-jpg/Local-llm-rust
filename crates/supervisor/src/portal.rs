@@ -2,7 +2,7 @@
 //! environment, D-Bus address, file number, or sandbox option crosses this API.
 use gio::{DBusCallFlags, DBusConnection, DBusConnectionFlags, UnixFDList, glib, prelude::*};
 use glib::{Variant, variant::Handle};
-use sandbox::{Result, Role};
+use sandbox::{Result, Role, valid_display};
 use std::{cell::RefCell, collections::BTreeMap, os::fd::AsFd, rc::Rc};
 
 const BUS: &str = "unix:path=/run/flatpak/bus";
@@ -37,14 +37,6 @@ fn address(value: &str) -> Result<&'static str> {
     } else {
         Err("filtered bus address required")
     }
-}
-
-fn valid_display(name: &str) -> bool {
-    name.starts_with("wayland-")
-        && (9..=80).contains(&name.len())
-        && name
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
 }
 
 fn compatible(version: u32, unix_fds: bool) -> Result<()> {

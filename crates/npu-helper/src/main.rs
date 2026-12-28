@@ -231,7 +231,13 @@ fn worker(engine: &Path, weights: Option<&File>, model: Model) -> Command {
     c
 }
 
-fn ui() -> Command {
+fn ui() -> io::Result<Command> {
+    let display =
+        env::var("WAYLAND_DISPLAY").map_err(|_| io::Error::other("Wayland session required"))?;
+    ensure(
+        sandbox::valid_display(&display),
+        "invalid Wayland socket name",
+    )?;
     let mut c = Command::new("/usr/bin/flatpak");
     c.args([
         "run",
@@ -240,10 +246,15 @@ fn ui() -> Command {
         "--socket=wayland",
         "--device=dri",
         "--unshare=network",
-        "--command=local-llm-ui",
-        APP,
-    ]);
-    c
+        "--clear-env",
+        "--unset-env=DBUS_SESSION_BUS_ADDRESS",
+        "--unset-env=DBUS_SYSTEM_BUS_ADDRESS",
+        "--unset-env=LD_PRELOAD",
+        "--unset-env=DISPLAY",
+    ])
+    .arg(format!("--env=WAYLAND_DISPLAY={display}"))
+    .args(["--command=local-llm-ui", APP]);
+    Ok(c)
 }
 
 fn run() -> io::Result<()> {
@@ -330,11 +341,11 @@ fn run() -> io::Result<()> {
     let (responses, reply) = io::pipe()?;
     let mut backend = worker(&engine, Some(&weights), model);
     backend.stdin(requests).stdout(reply);
-    let mut worker = spawn(backend, [weights])?;
     let mut front = match (&scoped, agent) {
         (Some(pins), Some(watch)) => writer(&exe, pins, watch),
-        _ => ui(),
+        _ => ui()?,
     };
+    let mut worker = spawn(backend, [weights])?;
     front.stdin(responses).stdout(send);
     // systemd journal descriptors are sockets. The broker accepts pipes only.
     if agent.is_some() {

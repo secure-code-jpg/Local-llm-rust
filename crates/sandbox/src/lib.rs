@@ -5,7 +5,7 @@
 mod os;
 mod profile;
 use libseccomp::{ScmpAction, ScmpArgCompare, ScmpFilterContext, ScmpSyscall};
-pub use profile::{Role, context, network_granted};
+pub use profile::{Role, context, network_granted, valid_display};
 
 pub type Result<T> = std::result::Result<T, &'static str>;
 

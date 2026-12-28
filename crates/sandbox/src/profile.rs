@@ -38,6 +38,14 @@ fn info() -> Result<String> {
     Ok(info)
 }
 
+pub fn valid_display(name: &str) -> bool {
+    name.starts_with("wayland-")
+        && (9..=80).contains(&name.len())
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+}
+
 pub fn network_granted() -> Result<bool> {
     Ok(value(&info()?, "[Context]", "shared") == "network")
 }

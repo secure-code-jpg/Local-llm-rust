@@ -150,13 +150,14 @@ def check_window(run, *, offline, measure=True, crash_marker=None, npu=False):
             while time.monotonic() < deadline:
                 if proc.poll() is not None:
                     messages = os.pread(trace.fileno(), 2**20, 0)
-                    for reason in (b"Window isolation failed", b"isolated window failed",
+                    for reason in (b"isolated window failed",
                                    b"incompatible portal", b"cannot connect to filtered bus",
                                    b"app already running", b"portal rejected spawn",
                                    b"could not open its Wayland window", b"unexpected sandbox mode",
                                    b"unexpected display environment", b"session address inherited",
                                    b"session bus exposed", b"unexpected device grants",
-                                   b"unexpected network or IPC grant", b"unexpected display grants"):
+                                   b"unexpected network or IPC grant", b"unexpected display grants",
+                                   b"unexpected filesystem or features", b"Window isolation failed"):
                         if reason in messages:
                             raise RuntimeError(reason.decode())
                     raise RuntimeError(f"Wayland preview exited with status {proc.returncode}")
@@ -243,6 +244,9 @@ def main():
     check_no_display()
     check_direct_launch()
     check_window([*RUN, "--sandbox", "--socket=wayland", "--device=dri",
+                  "--clear-env", "--unset-env=DBUS_SESSION_BUS_ADDRESS",
+                  "--unset-env=DBUS_SYSTEM_BUS_ADDRESS", "--unset-env=LD_PRELOAD",
+                  "--unset-env=DISPLAY", "--env=WAYLAND_DISPLAY=" + os.environ["WAYLAND_DISPLAY"],
                   "--command=local-llm-ui"], offline=True, measure=False, npu=True)
     print("Offline Intel NPU chat surface committed with a synthetic greeting")
     check_window(RUN, offline=True)
