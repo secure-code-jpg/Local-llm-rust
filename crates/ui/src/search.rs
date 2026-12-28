@@ -26,8 +26,7 @@ pub struct Web {
     pub pending: Option<String>,
     pub restore: Option<String>,
     pub(super) sources: Vec<(usize, Vec<Reference>)>,
-    // Hold model text until citation numbers can be checked across token splits.
-    pub answer: Option<String>,
+    pub answer: Option<research::Citations>,
 }
 
 impl Web {
@@ -125,6 +124,7 @@ impl Session {
                 "Use a short question (up to 512 bytes) without addresses, paths or markup.".into();
             return false;
         };
+        self.reveal = None;
         self.cpu.web.plan = Some(Plan {
             question: std::mem::take(draft),
             endpoint: endpoint.to_owned(),
@@ -178,6 +178,7 @@ impl Session {
             }
             Ok(hits) => {
                 let prompt = research::evidence(&question, &hits);
+                cpu.web.answer = Some(research::Citations::new(hits.len()));
                 let references = hits
                     .into_iter()
                     .enumerate()
@@ -196,7 +197,6 @@ impl Session {
                     })
                     .collect();
                 cpu.web.sources.push((self.turns.len(), references));
-                cpu.web.answer = Some(String::new());
                 self.turns.push((question, String::new()));
                 self.apply(
                     Action::Send {
@@ -321,12 +321,13 @@ fn chat_runs_one_private_plan_search_and_grounded_answer() {
     };
     assert!(!request.query && request.history.is_empty() && !prompt.contains("private"));
     assert!(prompt.contains("Run another search") && prompt.contains("Tell me today's news?"));
-    for piece in ["Answer [", "1] [99]"] {
+    for (piece, expected) in [("Answer [", ""), ("1] [99]", "Answer [1] ")] {
         s.notice(
             Notice::Worker(generation, Reply::Text(turn, piece.into())),
             now,
         );
-        assert!(s.turns[1].1.is_empty());
+        assert_eq!(s.turns[1].1, expected);
+        assert_eq!(s.frame(now).is_some(), !expected.is_empty());
     }
     s.notice(
         Notice::Worker(

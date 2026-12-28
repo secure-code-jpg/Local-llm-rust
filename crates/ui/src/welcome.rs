@@ -85,7 +85,7 @@ pub struct App {
     prefs: Prefs,
     confirm: bool,
     focus_editor: bool,
-    last_focus: Option<bool>,
+    last_view: (Option<bool>, bool),
     title: &'static str,
 }
 
@@ -105,13 +105,14 @@ impl App {
             prefs: Prefs::default(),
             confirm: false,
             focus_editor: false,
-            last_focus: None,
+            last_view: (None, false),
             title: "",
         }
     }
     fn navigate(&mut self, s: &mut Session, tab: usize) {
         s.downloads.dismiss();
         self.tab = tab;
+        s.view(false, tab == 0);
         self.confirm = false;
         self.focus_editor = tab == 0;
     }
@@ -286,30 +287,39 @@ impl App {
                         }
                     });
                 }
+                let frame = s.frame(now);
+                if let Some((_, delay)) = frame {
+                    ui.ctx().request_repaint_after(delay);
+                }
                 for (i, (question, answer)) in s.turns.iter().enumerate() {
+                    let shown = frame.filter(|_| i + 1 == s.turns.len());
+                    let answer = shown.map_or(answer.as_str(), |(end, _)| &answer[..end]);
                     ui.add_space(12.0);
                     ui.label(RichText::new("You").strong().color(MUTED));
                     ui.add(egui::Label::new(question.as_str()).wrap().selectable(true));
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Local LLM").strong().color(MINT));
-                    ui.add(
-                        egui::Label::new(if answer.is_empty() {
-                            s.status()
-                        } else {
-                            answer.as_str()
-                        })
-                        .wrap()
-                        .selectable(true),
-                    );
-                    if let Some(line) = &s.performance[i] {
-                        ui.label(RichText::new(line.as_str()).size(13.0).color(MUTED));
-                    }
+                    // Keep the growing answer at the bottom of the viewport.
                     if let Some(hits) = s.cpu.web.sources_for(i) {
                         ui.strong("Sources");
                         for hit in hits {
                             ui.add(egui::Label::new(hit.label.as_str()).wrap());
                             ui.add(egui::Label::new(hit.url.as_str()).wrap().selectable(true));
                         }
+                    }
+                    ui.label(RichText::new("Local LLM").strong().color(MINT));
+                    ui.add(
+                        egui::Label::new(if answer.is_empty() {
+                            s.status()
+                        } else {
+                            answer
+                        })
+                        .wrap()
+                        .selectable(true),
+                    );
+                    if shown.is_none()
+                        && let Some(line) = &s.performance[i]
+                    {
+                        ui.label(RichText::new(line.as_str()).size(13.0).color(MUTED));
                     }
                     ui.separator();
                 }
@@ -463,20 +473,19 @@ impl App {
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        let focus = ctx.input(|i| {
+        let (focus, hidden) = ctx.input(|i| {
             let v = i.viewport();
-            if v.minimized == Some(true) {
-                Some(false)
-            } else {
-                v.focused
-            }
+            let hidden = v.visible() == Some(false);
+            (if hidden { Some(false) } else { v.focused }, hidden)
         });
-        if focus == self.last_focus {
+        if (focus, hidden) == self.last_view {
             return;
         }
-        self.last_focus = focus;
+        self.last_view = (focus, hidden);
+        let mut session = self.session.lock().unwrap();
+        session.view(hidden, self.tab == 0);
         if let Some(focus) = focus {
-            self.session.lock().unwrap().focus(focus);
+            session.focus(focus);
         }
     }
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
@@ -524,6 +533,8 @@ impl App {
                     }
                     if ui.button("Minimize").clicked() {
                         s.focus(false);
+                        s.view(true, false);
+                        self.last_view = (Some(false), true);
                         ui.ctx()
                             .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                     }

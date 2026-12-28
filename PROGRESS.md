@@ -2,6 +2,12 @@
 
 **4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. Intel Vulkan is preferred by default with CPU fallback. Physical hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Chat requires an installed model. Keyboard and idle behavior on Sway still need confirmation.
 
+## Steps 04, 07 and 11 · Continuous chat display
+
+- **Changed.** Separate visibility from keyboard focus for streaming while keeping the background unload timer. Pace only the displayed prefix of a burst over a few frames. The reader keeps draining output, Stop stays immediate and the display sleeps when caught up. Lucy waits for the first valid source number and checks each later citation incrementally. Sources appear above the reply to keep the newest line in view.
+- **Checked.** Formatting, strict workspace Clippy and 20 local UI and core tests passed. Synthetic tests covered delayed frames, a large Unicode burst, split and invalid citations, a visible unfocused chat and hidden-window completion. No engine settings, worker permissions, dependencies or network routes changed.
+- **Next.** Run the installed Wayland and isolation checks. Interactive pacing on a physical display remains unverified.
+
 ## Steps 07, 08 and 10 · Follow-up latency and shared memory
 
 - **Changed.** Reuse the entire matching decoded prefix in local Qwen chat, skip intermediate prompt outputs and scan only the last logits row directly for greedy decoding. Reuse needs at most 32 KiB of IDs in the same worker. Keep Lucy isolated and leave Vulkan defaults, memory guards, model limits and permissions intact. Display model time to first token, decode throughput and cache hits below replies.

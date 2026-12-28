@@ -34,7 +34,7 @@ search:
 
 Selecting Lucy or typing sends nothing. **Send online** and Enter in the online Lucy composer initiate one search. Use **Lock offline** to answer locally. If the local server cannot be reached, check that it is listening on port 8888. A DNS, TLS or HTTP refusal is shown separately. The question returns to the editor on failure.
 
-To check an existing local service without submitting a search, run `curl -q --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8888/healthz`. A successful health check only confirms the server is responding. Check JSON support and upstream engine connectivity separately. Lucy generates answers locally after the helpers exit. The app checks citation numbers before displaying the answer, so a slow CPU may take time to show text.
+To check an existing local service without submitting a search, run `curl -q --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8888/healthz`. A successful health check only confirms the server is responding. Check JSON support and upstream engine connectivity separately. Lucy generates answers locally after the helpers exit. The opening waits for the first valid source number. Each later bracketed reference is checked before it appears, even if its digits span several tokens.
 
 ### Search flow
 

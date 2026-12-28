@@ -66,6 +66,8 @@ Fast, Medium and Large skip processing earlier tokens when the whole previous tu
 2. In **Chat**, select a model and send a message. The first request loads it. Answers stream locally. Stop a response or unload the model at any time.
 3. Leave the window in the background for two idle minutes and the model process exits. The conversation stays available. Returning to the window alone does not reload the model.
 
+On the development branch, visible chats keep updating even when another window has keyboard focus. The display spreads bursts over a few frames. A pause in generation can still leave a gap. For online Lucy, sources appear above the reply and the opening text waits for a valid citation number. Later citations are checked as they arrive.
+
 A running answer can finish in the background. Its two minutes start after completion or cancellation. The supervisor counts time spent asleep and checks the deadline on resume. Switching waits for the old worker to exit. If exit cannot be confirmed, model controls stay disabled so you can copy the chat before closing. Wayland does not reliably report minimization, so an unfocused window can also qualify. See [lifecycle and memory](docs/ARCHITECTURE.md#idle-unload).
 
 ## Ask Lucy about the web
@@ -75,14 +77,6 @@ Install **Search** (Menlo Lucy) in Models. In Chat, choose **Search**, type a qu
 **Privacy.** Keep personal information out of online questions. Search terms come from the current message only, up to 512 UTF-8 bytes. Bing and Mwmbl normally receive those terms. General headline requests use the BBC and Guardian world feeds for the current UTC day without sending search terms. An optional [SearXNG server](docs/NETWORK.md#searxng-setup) replaces both built-in routes. Search providers and sites visited can see your IP address. Earlier messages stay out of both the search and the answer prompt.
 
 Sources distinguish pages read from search excerpts. Some sites block automated requests or require JavaScript. The app checks citation numbers. Check important claims against the listed links. **Settings → Lock offline** keeps Lucy local. Fast, Medium and Large always answer offline.
-
-## Search once with Lucy
-
-1. Install **Search** (Lucy) in Models. The Flatpak includes SearXNG. No separate server or container is needed. By default each approved query goes directly to Bing and Mwmbl. Both see your query and IP address. To use your own server instead, open **Settings → Web search** and select a [JSON-enabled SearXNG endpoint](docs/NETWORK.md#searxng-setup).
-2. Select **Search** in Chat, type your question and click **Web search…**. Edit the query and check the destination. Remove private details. Even a local instance may forward the query to other engines.
-3. Choose **Search once** to send that query. Esc cancels. **Send locally** and Enter in the chat editor always use local inference.
-
-Lucy receives up to five numbered excerpts with your original question and no earlier chat. The app checks citation numbers before showing the answer. It cannot verify that a claim follows from a source. Source URLs are selectable text. The app never opens the pages. Each additional search needs a new approval.
 
 ## Model choices
 

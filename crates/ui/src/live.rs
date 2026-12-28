@@ -1,4 +1,6 @@
 //! Only the offline UI owns visible chat. No model handles cross these pipes.
+#[path = "reveal.rs"]
+mod reveal;
 #[path = "search.rs"]
 pub mod search;
 use crate::downloads::Downloads;
@@ -171,6 +173,9 @@ pub struct Session {
     pub turns: Vec<(String, String)>,
     pub performance: [Option<String>; 32],
     background: bool,
+    hidden: bool,
+    chat_visible: bool,
+    reveal: Option<reveal::Reveal>,
     pub closed: bool,
     pub unloaded: bool,
 }
@@ -200,6 +205,9 @@ impl Session {
             turns: Vec::new(),
             performance: Default::default(),
             background: false,
+            hidden: false,
+            chat_visible: true,
+            reveal: None,
             closed: false,
             unloaded: false,
         };
@@ -238,6 +246,27 @@ impl Session {
         }
     }
 
+    // Keyboard focus drives idle eviction. A visible tiled window can
+    // still show a live answer while the keyboard is in another window.
+    pub fn view(&mut self, hidden: bool, chat: bool) {
+        self.hidden = hidden;
+        self.chat_visible = chat && !hidden;
+        if !self.chat_visible {
+            self.reveal = None;
+        }
+    }
+
+    pub fn frame(&mut self, now: Duration) -> Option<(usize, Duration)> {
+        let reveal = self.reveal.as_mut()?;
+        let (_, text) = self.turns.last()?;
+        let cited = self.cpu.web.sources_for(self.turns.len() - 1).is_some();
+        let (shown, delay) = reveal.advance(text, cited, now);
+        if delay.is_none() {
+            self.reveal = None;
+        }
+        delay.map(|wait| (shown, wait))
+    }
+
     pub fn can_send(&self, draft: &str) -> bool {
         !self.busy()
             && !self.downloads.busy()
@@ -251,6 +280,7 @@ impl Session {
         if !self.can_send(draft) {
             return false;
         }
+        self.reveal = None;
         let prompt = std::mem::take(draft);
         self.turns.push((prompt.clone(), String::new()));
         self.apply(
@@ -275,6 +305,7 @@ impl Session {
     }
 
     pub fn stop(&mut self, now: Duration) {
+        self.reveal = None;
         if self.cpu.web.pending.is_some() {
             self.cpu.cancel_search();
         } else if self.busy() && !self.cpu.blocked {
@@ -298,12 +329,19 @@ impl Session {
                     plan.proposal.push_str(&text);
                 }
             } else if let Some((_, answer)) = self.turns.last_mut() {
-                self.cpu
-                    .web
-                    .answer
-                    .as_mut()
-                    .unwrap_or(answer)
-                    .push_str(&text);
+                let before = answer.len();
+                if let Some(filter) = self.cpu.web.answer.as_mut() {
+                    filter.push(&text, answer);
+                } else {
+                    answer.push_str(&text);
+                }
+                if answer.len() > before
+                    && self.chat_visible
+                    && self.reveal.is_none()
+                    && !self.cpu.stopping
+                {
+                    self.reveal = Some(reveal::Reveal::new(before, now));
+                }
             }
         }
         if let Some(cmd) = out.engine {
@@ -320,6 +358,7 @@ impl Session {
 
     pub fn clear(&mut self) {
         self.turns.clear();
+        self.reveal = None;
         self.performance.fill(None);
         self.note = "".into();
         self.cpu.complete.fill(false);
@@ -363,16 +402,15 @@ impl Session {
                             return;
                         }
                         let index = self.turns.len().saturating_sub(1);
-                        let raw = cpu.web.answer.take();
+                        let online = cpu.web.answer.take().is_some();
+                        let finished = matches!(reason, Finish::Complete | Finish::Limit);
+                        if !finished {
+                            self.reveal = None;
+                        }
                         if let Some((_, answer)) = self.turns.last_mut() {
-                            if let Some(raw) = &raw
-                                && let Some(hits) = cpu.web.sources_for(index)
-                                && matches!(reason, Finish::Complete | Finish::Limit)
-                            {
-                                *answer = local_llm_core::research::citations(raw, hits.len())
-                                    .unwrap_or_else(|| {
-                                        "Lucy did not cite a source. See the results below.".into()
-                                    });
+                            if online && finished && answer.is_empty() {
+                                answer
+                                    .push_str("Lucy did not cite a source. See the sources above.");
                             }
                             let suffix = match reason {
                                 Finish::Complete if !answer.trim().is_empty() => "",
@@ -386,10 +424,8 @@ impl Session {
                                 Finish::InvalidText => " [Invalid text or reserved control marker]",
                             };
                             answer.push_str(suffix);
-                            cpu.complete[index] = raw.is_none() && suffix.is_empty();
-                            if matches!(reason, Finish::Complete | Finish::Limit)
-                                && timing.generated > 0
-                            {
+                            cpu.complete[index] = !online && suffix.is_empty();
+                            if finished && timing.generated > 0 {
                                 self.performance[index] = Some(performance(timing));
                             }
                         }
@@ -419,6 +455,7 @@ impl Session {
                 Action::Unload.into()
             }
             Notice::Exited(g, failed) if cpu.generation == Some(g) => {
+                self.reveal = None;
                 self.loaded = None;
                 // A normal switch first reaps the old model. Keep a queued
                 // plan only until Lucy starts loading.
@@ -481,13 +518,15 @@ pub fn connect(ctx: egui::Context, start: Instant) -> io::Result<Arc<Mutex<Sessi
             if s.closed {
                 return;
             }
-            let buffered = matches!(report, Notice::Worker(_, Reply::Text(..)))
-                && (s.cpu.web.answer.is_some() || s.cpu.web.plan.is_some());
+            let token = matches!(report, Notice::Worker(_, Reply::Text(..)));
+            let pending = s.reveal.is_some();
             match report {
                 Notice::Inventory(status) => s.refresh(status),
                 _ => s.notice(report, start.elapsed()),
             }
-            let repaint = !s.background && !buffered;
+            // The first visible text wakes the renderer. Subsequent chunks
+            // share the already scheduled paint until the display catches up.
+            let repaint = !s.hidden && (!token || (!pending && s.reveal.is_some()));
             drop(s);
             if repaint {
                 ctx.request_repaint();
@@ -618,6 +657,10 @@ fn background_recovery_and_switches_keep_only_complete_turns() {
         assert!(matches!(rx.try_recv(), Ok(Client::Background(g, true)) if g == generation));
         now += Duration::from_secs(180);
         assert!(rx.try_recv().is_err());
+        // Losing focus alone must not stall the stream. A truly hidden
+        // window drains the same input without scheduling more paints.
+        let hidden = index % 2 == 0;
+        s.view(hidden, true);
         let done = now;
         s.notice(
             Notice::Worker(generation, Reply::Text(turn, "answer".into())),
@@ -630,7 +673,13 @@ fn background_recovery_and_switches_keep_only_complete_turns() {
             ),
             done,
         );
-        if index % 2 == 0 {
+        assert_eq!(s.turns[index].1, "answer");
+        assert_eq!(
+            s.frame(done).map(|(shown, _)| shown),
+            (!hidden).then_some(1)
+        );
+        s.view(false, true);
+        if hidden {
             now += Duration::from_secs(120);
             s.notice(Notice::IdleExpired(generation), now);
             s.focus(true);

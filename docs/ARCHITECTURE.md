@@ -96,7 +96,7 @@ Start with [eframe's logic hook](https://docs.rs/eframe/latest/eframe/trait.App.
 
 In Lucy’s online mode, Send starts one 32-token local query pass without chat history. The UI validates the suggested words against the current question. It submits a bounded search request with an increasing serial and the worker generation. The supervisor requires idle verified Lucy, checks the serial and offline policy, and consumes one grant. After confirming search helper exit and EOF it may start one fresh transfer worker with up to three HTTPS results. Both stages share the deadline and cancellation serial. Each gets fresh pipes, a job frame up to 4 KiB and a result frame up to 16 KiB. The UI cannot submit a read operation.
 
-Only vetted text for the selected URLs can replace snippets. The UI builds citation links independently, constructs the prompt from this question and bounded source text, then buffers the answer to check split citation IDs. Online turns stay visible and are omitted from later inference history. Failed searches restore the draft without automatic retry.
+Only vetted text for the selected URLs can replace snippets. The UI builds citation links independently, constructs the prompt from this question and bounded source text, then holds the opening text until it sees a complete citation matching the source list. Subsequent text streams directly, with bracketed IDs checked across token boundaries. Invalid and incomplete IDs never appear. Online turns stay visible and are omitted from later inference history. Failed searches restore the draft without automatic retry.
 
 ## Session and transfer control
 
@@ -104,7 +104,11 @@ The UI reads the supervisor’s initial model inventory before showing the windo
 
 Settings are session-only. Download, Resume, Restart and Delete file use separate supervisor actions. Endpoint edits are local. Leaving the review discards the editable query. The speaker and prompt never appear in the window title.
 
-The UI pipes carry distinct inference and model management messages. Download requests and snapshots are limited to 1 KiB. The UI drains progress independently of rendering. The supervisor consumes one approval and binds the job ID to a new set of pipes. The helper receives a catalog enum and offset on stdin. Stdout starts with a single frame of at most 1 KiB carrying a validator or a typed failure. Only success can be followed by raw model bytes. The supervisor reads exactly the frame before streaming the payload and discards stderr. An eight-entry channel carries controls and progress, while model bytes go directly to the disk thread. Cancellation signals only the portal-tracked transfer and waits for its exit. A successful exit and a verified staging file are both required for publication.
+The UI pipes carry distinct inference and model management messages. Download requests and snapshots are limited to 1 KiB. The UI drains progress independently of rendering.
+
+The UI appends accepted text immediately. Only the rendered prefix of the newest answer is paced. A monotonic 25 ms interval and a stride sized to drain a burst in ten updates avoid a second text queue. A valid citation is displayed as one unit. A pending display update covers further tokens until the screen catches up. Stop cancels pacing. Switching tabs or hiding the window drops any display lag. Idle eviction still follows focus, while an unfocused visible chat can continue to paint.
+
+The supervisor consumes one approval and binds the job ID to a new set of pipes. The helper receives a catalog enum and offset on stdin. Stdout starts with a single frame of at most 1 KiB carrying a validator or a typed failure. Only success can be followed by raw model bytes. The supervisor reads exactly the frame before streaming the payload and discards stderr. An eight-entry channel carries controls and progress, while model bytes go directly to the disk thread. Cancellation signals only the portal-tracked transfer and waits for its exit. A successful exit and a verified staging file are both required for publication.
 
 ## UI contract
 

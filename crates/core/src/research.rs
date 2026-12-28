@@ -88,26 +88,79 @@ pub fn evidence(question: &str, hits: &[Source]) -> String {
     prompt
 }
 
-pub fn citations(raw: &str, count: usize) -> Option<String> {
-    let mut clean = String::with_capacity(raw.len());
-    let mut cited = false;
-    let mut rest = raw;
-    while let Some((text, bracket)) = rest.split_once('[') {
-        clean.push_str(text);
-        let Some((id, tail)) = bracket.split_once(']') else {
-            rest = "";
-            break;
-        };
-        if id.len() == 1 && id.parse::<usize>().is_ok_and(|n| (1..=count).contains(&n)) {
-            cited = true;
-            clean.push('[');
-            clean.push_str(id);
-            clean.push(']');
+// Hold only the uncited opening and a single bracket state. Once a real
+// source has been cited, append directly to the same bounded UI answer.
+pub struct Citations {
+    sources: usize,
+    opening: Option<String>,
+    marker: Marker,
+}
+
+#[derive(Clone, Copy)]
+enum Marker {
+    Text,
+    Open,
+    Digit(char),
+    Invalid,
+}
+
+impl Citations {
+    pub fn new(sources: usize) -> Self {
+        Self {
+            sources: sources.min(crate::search::MAX_SOURCES),
+            opening: Some(String::new()),
+            marker: Marker::Text,
         }
-        rest = tail;
     }
-    clean.push_str(rest);
-    cited.then_some(clean)
+
+    /// Caller supplies the same initially empty output for one turn. The
+    /// supervisor limits total input to ANSWER bytes. Output only shrinks.
+    pub fn push(&mut self, piece: &str, answer: &mut String) {
+        let out = self.opening.as_mut().unwrap_or(answer);
+        let mut cited = false;
+        for ch in piece.chars() {
+            self.marker = match (self.marker, ch) {
+                (Marker::Text, '[') => Marker::Open,
+                (Marker::Text, _) => {
+                    out.push(ch);
+                    Marker::Text
+                }
+                (Marker::Open, '1'..='9') if (ch as usize - '0' as usize) <= self.sources => {
+                    Marker::Digit(ch)
+                }
+                (Marker::Digit(id), ']') => {
+                    out.extend(['[', id, ']']);
+                    cited = true;
+                    Marker::Text
+                }
+                (_, ']') => Marker::Text,
+                _ => Marker::Invalid,
+            };
+        }
+        if cited && let Some(opening) = self.opening.take() {
+            *answer = opening;
+        }
+    }
+}
+
+pub fn citations(raw: &str, count: usize) -> Option<String> {
+    let mut answer = String::new();
+    Citations::new(count).push(raw, &mut answer);
+    (!answer.is_empty()).then_some(answer)
+}
+
+#[test]
+fn only_complete_valid_citations_stream() {
+    let mut filter = Citations::new(2);
+    let mut text = String::new();
+    filter.push("Start [3] [99] [", &mut text);
+    filter.push("1", &mut text);
+    assert!(text.is_empty());
+    filter.push("] 🌍 [2", &mut text);
+    assert_eq!(text, "Start   [1] 🌍 ");
+    filter.push("] end [0] [", &mut text);
+    assert_eq!(text, "Start   [1] 🌍 [2] end  ");
+    assert!(citations("only [3] or [10]", 2).is_none());
 }
 
 #[test]
