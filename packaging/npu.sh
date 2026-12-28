@@ -12,7 +12,7 @@ curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$tmp/runtime
 echo "c6387ba97d5df24db233e40fea4c584cf84bdff53f6f4208f18ae90a800e70a5  $tmp/runtime.tar.gz" | sha256sum --check
 mkdir "$tmp/runtime" native/npu
 tar -xzf "$tmp/runtime.tar.gz" --strip-components=1 -C "$tmp/runtime"
-cp -a "$tmp/runtime"/{libllama.so*,libggml.so*,libggml-base.so*} native/npu/
+cp -a "$tmp/runtime"/{libllama.so*,libggml.so*,libggml-base.so*,libopenvino_c.so*} native/npu/
 c++ -std=c++17 -O2 -fPIC -Inative/llama/include -Inative/llama/src -Inative/llama/ggml/include \
     -c crates/engine-sys/src/measure.cpp -o "$tmp/measure.o"
 ar rcs native/npu/libmeasure_npu.a "$tmp/measure.o"

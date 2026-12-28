@@ -199,6 +199,11 @@ fn worker(engine: &Path, weights: Option<&File>, model: Model) -> Command {
     }
     c.args([
         "--setenv",
+        // OpenVINO consults HOME during plugin discovery. There is no host
+        // password database or real home directory in this namespace.
+        "HOME",
+        "/tmp",
+        "--setenv",
         "GGML_OPENVINO_DEVICE",
         "NPU",
         "--setenv",
@@ -242,6 +247,14 @@ fn ui() -> Command {
 }
 
 fn run() -> io::Result<()> {
+    use rustix::process::{Resource, Rlimit, setrlimit};
+    setrlimit(
+        Resource::Core,
+        Rlimit {
+            current: Some(0),
+            maximum: Some(0),
+        },
+    )?;
     let mut args = env::args_os().skip(1);
     let mode = args.next();
     let preset = args.next();

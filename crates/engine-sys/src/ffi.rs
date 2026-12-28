@@ -75,6 +75,55 @@ fn intel_gpu() -> Result<ggml_backend_dev_t> {
     Err("Intel integrated Vulkan device unavailable")
 }
 
+// ggml aborts for an unavailable requested backend. Ask the matching
+// OpenVINO 2026.5.1 C runtime first, before registering ggml-openvino.
+#[cfg(feature = "intel-npu")]
+fn npu_visible() -> bool {
+    // Layout and ownership from openvino/c/ov_core.h.
+    #[repr(C)]
+    struct Devices {
+        names: *mut *mut c_char,
+        count: usize,
+    }
+    unsafe extern "C" {
+        fn ov_core_create(core: *mut *mut c_void) -> i32;
+        fn ov_core_free(core: *mut c_void);
+        fn ov_core_get_available_devices(core: *const c_void, devices: *mut Devices) -> i32;
+        fn ov_available_devices_free(devices: *mut Devices);
+    }
+    let mut core = null_mut();
+    let mut list = Devices {
+        names: null_mut(),
+        count: 0,
+    };
+    // SAFETY: All out pointers are aligned local values. Only a successful
+    // query transfers ownership of the array of count NUL-terminated names.
+    // Each is borrowed while the array is live. Free the list and opaque
+    // core exactly once with the allocating library, on this same thread.
+    unsafe {
+        if ov_core_create(&mut core) != 0 || core.is_null() {
+            return false;
+        }
+        let mut present = false;
+        if ov_core_get_available_devices(core, &mut list) == 0 {
+            if !list.names.is_null() && list.count <= 16 {
+                for i in 0..list.count {
+                    let name = *list.names.add(i);
+                    if !name.is_null()
+                        && matches!(CStr::from_ptr(name).to_bytes(), b"NPU" | b"NPU.0")
+                    {
+                        present = true;
+                        break;
+                    }
+                }
+            }
+            ov_available_devices_free(&mut list);
+        }
+        ov_core_free(core);
+        present
+    }
+}
+
 #[cfg(feature = "intel-npu")]
 fn intel_npu() -> Result<ggml_backend_dev_t> {
     // SAFETY: The two fixed libraries are from the same pinned read-only
@@ -83,7 +132,8 @@ fn intel_npu() -> Result<ggml_backend_dev_t> {
     unsafe {
         static LOADED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         if !*LOADED.get_or_init(|| {
-            !ggml_backend_load(c"/engine/libggml-cpu-haswell.so".as_ptr()).is_null()
+            npu_visible()
+                && !ggml_backend_load(c"/engine/libggml-cpu-haswell.so".as_ptr()).is_null()
                 && !ggml_backend_load(c"/engine/libggml-openvino.so".as_ptr()).is_null()
         }) {
             return Err("OpenVINO unavailable");

@@ -25,6 +25,7 @@ fn main() -> std::io::Result<()> {
             "-lllama",
             "-lggml",
             "-lggml-base",
+            "-lopenvino_c",
             "-lstdc++",
         ] {
             println!("cargo::rustc-link-arg-bin=local-llm-npu-worker={arg}");
