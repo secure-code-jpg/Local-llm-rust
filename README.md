@@ -10,11 +10,11 @@ The [NPU companion](docs/NPU.md) adds offline Fast or Medium chat and a separate
 
 ## Install the latest beta
 
-Download the Flatpak and checksum from [v0.10.0-beta.3](https://github.com/secure-code-jpg/Local-llm-rust/releases/tag/v0.10.0-beta.3). Close the app and run these commands in the download folder.
+Download the Flatpak and checksum from [v0.10.0-beta.4](https://github.com/secure-code-jpg/Local-llm-rust/releases/tag/v0.10.0-beta.4). For Intel AI Boost, also download the companion archive and its separate checksum, then follow the [NPU instructions](docs/NPU.md). For the regular app, close Local LLM and run these commands in the download folder.
 
 ```sh
-sha256sum --check LocalLlm-0.10.0-beta.3.sha256 &&
-flatpak install --user --reinstall --bundle ./LocalLlm-0.10.0-beta.3.flatpak &&
+sha256sum --check LocalLlm-0.10.0-beta.4.sha256 &&
+flatpak install --user --reinstall --bundle ./LocalLlm-0.10.0-beta.4.flatpak &&
 flatpak run --user io.github.secure_code_jpg.LocalLlm
 ```
 
