@@ -2,6 +2,12 @@
 
 **4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. Intel Vulkan is preferred by default with CPU fallback. Physical hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Chat requires an installed model. Keyboard and idle behavior on Sway still need confirmation.
 
+## Step 04 · Wayland text clipboard
+
+- **In progress.** Enabled native copy, cut and paste through the UI's existing Wayland connection. Only explicit copy or cut exports text. Paste events are capped at the draft's character limit before egui duplicates them. The backend still reads the source text before the cap applies.
+- **Reviewed.** Refreshed the lockfile and staged the offline sources. The frozen Linux dependency tree uses egui-winit with smithay-clipboard and excludes arboard, X11 and wgpu. No builds or tests ran.
+- **Next.** In a rebuilt Flatpak on Sway, copy a reply into another Wayland editor and paste multiline text back into the draft. Confirm that highlighting a reply alone leaves the primary selection unchanged.
+
 ## Steps 07, 13 and 14 · Optional Intel NPU companion
 
 - **Implemented, hardware gate open.** Added separate offline NPU chat and a Fast-only event-driven document agent. Full placement is required. The CPU and Vulkan workers share the existing decoder with this new isolated worker. Flatpak grants are unchanged. See [setup, constraints and controls](docs/NPU.md).
@@ -98,7 +104,7 @@
 | 01 | Flatpak skeleton | Verified | [B1 on GitHub Actions](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50129920138) |
 | 02 | Isolation | Verified | [Installed supervisor and synthetic worker checks](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50181758792). Verify the Secureblue override on the desktop. |
 | 03 | State machine | Verified | [L1–L3](crates/core/tests/lifecycle.rs) and [frame tests](crates/core/tests/wire.rs) |
-| 04 | UI | In progress | Mock flow passed in egui. Sway workspace test remains unverified. |
+| 04 | UI | In progress | Mock flow passed in egui. Sway workspace and clipboard checks remain open. |
 | 05 | Catalog and storage | In progress | M1–M3 and the Fast handoff passed on the original layout. Repeat the installed handoff with linked home directories and check exit before deletion. |
 | 06 | Downloads | In progress | [Installed Fast and offline restart](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52027815021) passed. Verify installed cancellation and resume. |
 | 07 | CPU | Verified | [Installed Fast, Stop and unload](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50301054248) and [UI retry test](crates/ui/src/live.rs) |

@@ -49,6 +49,7 @@ The supervisor checks length and SHA-256 before publication. After restarting, *
 - **Ctrl+1** opens Chat and focuses the draft. With a model installed, Enter sends, Shift+Enter adds a line and Esc stops a reply.
 - **Ctrl+2** opens Models. If the selected model is missing or partially downloaded, Chat keeps your draft until you choose an installed model and send it.
 - **Ctrl+3** opens Settings. Locking offline cancels active transfers. Editing the search endpoint never contacts a server.
+- **Ctrl+C** copies selected text from a question, reply or draft to the Wayland clipboard. **Ctrl+V** pastes into the focused text field and **Ctrl+X** cuts editable text. Highlighting text alone leaves Wayland’s primary selection unchanged.
 
 ## Intel integrated graphics
 
@@ -97,7 +98,7 @@ One model in memory at a time. Sizes are rounded disk downloads, not memory requ
 
 | Flatpak grant | Intended use |
 | --- | --- |
-| `--socket=wayland` | Display the window |
+| `--socket=wayland` | Display the window and share clipboard text |
 | `--device=dri` | Render the UI and accelerate inference |
 | `--share=network` | Explicit downloads and online Lucy turns |
 

@@ -13,3 +13,5 @@ workspace = true
 local-llm-core = { path = "../core" }
 sandbox = { path = "../sandbox" }
 eframe = { version = "=0.38.1", default-features = false, features = ["wayland", "glow", "default_fonts"] }
+# Enable Wayland text transfers on eframe's egui-winit without arboard or X11.
+egui-winit = { version = "=0.38.1", default-features = false, features = ["smithay-clipboard"] }
