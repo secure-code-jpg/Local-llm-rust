@@ -6,11 +6,11 @@ Local LLM is a Wayland-only Flatpak for Linux. It uses Rust and egui for the int
 
 ## Install the latest beta
 
-Download the Flatpak and checksum from [v0.10.0-beta.2](https://github.com/secure-code-jpg/Local-llm-rust/releases/tag/v0.10.0-beta.2). Close the app and run these commands in the download folder.
+Download the Flatpak and checksum from [v0.10.0-beta.3](https://github.com/secure-code-jpg/Local-llm-rust/releases/tag/v0.10.0-beta.3). Close the app and run these commands in the download folder.
 
 ```sh
-sha256sum --check LocalLlm-0.10.0-beta.2.sha256 &&
-flatpak install --user --reinstall --bundle ./LocalLlm-0.10.0-beta.2.flatpak &&
+sha256sum --check LocalLlm-0.10.0-beta.3.sha256 &&
+flatpak install --user --reinstall --bundle ./LocalLlm-0.10.0-beta.3.flatpak &&
 flatpak run --user io.github.secure_code_jpg.LocalLlm
 ```
 
@@ -66,7 +66,7 @@ Fast, Medium and Large skip processing earlier tokens when the whole previous tu
 2. In **Chat**, select a model and send a message. The first request loads it. Answers stream locally. Stop a response or unload the model at any time.
 3. Leave the window in the background for two idle minutes and the model process exits. The conversation stays available. Returning to the window alone does not reload the model.
 
-On the development branch, visible chats keep updating even when another window has keyboard focus. The display spreads bursts over a few frames. A pause in generation can still leave a gap. For online Lucy, sources appear above the reply and the opening text waits for a valid citation number. Later citations are checked as they arrive.
+Visible chats keep updating even when another window has keyboard focus. The display spreads bursts over a few frames. A pause in generation can still leave a gap. For online Lucy, sources appear above the reply and the opening text waits for a valid citation number. Later citations are checked as they arrive.
 
 A running answer can finish in the background. Its two minutes start after completion or cancellation. The supervisor counts time spent asleep and checks the deadline on resume. Switching waits for the old worker to exit. If exit cannot be confirmed, model controls stay disabled so you can copy the chat before closing. Wayland does not reliably report minimization, so an unfocused window can also qualify. See [lifecycle and memory](docs/ARCHITECTURE.md#idle-unload).
 

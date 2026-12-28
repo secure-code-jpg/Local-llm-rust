@@ -6,7 +6,9 @@
 
 - **Changed.** Separate visibility from keyboard focus for streaming while keeping the background unload timer. Pace only the displayed prefix of a burst over a few frames. The reader keeps draining output, Stop stays immediate and the display sleeps when caught up. Lucy waits for the first valid source number and checks each later citation incrementally. Sources appear above the reply to keep the newest line in view.
 - **Checked.** Formatting, strict workspace Clippy and 20 local UI and core tests passed. Synthetic tests covered delayed frames, a large Unicode burst, split and invalid citations, a visible unfocused chat and hidden-window completion. No engine settings, worker permissions, dependencies or network routes changed.
-- **Next.** Run the installed Wayland and isolation checks. Interactive pacing on a physical display remains unverified.
+- **Verified on d7f5b5d.** The [installed build](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52260681479) passed the sandbox proof, offline search engine check, upgrade, recovery and Wayland startup. The model-free UI used 0.00% of one CPU during the idle minute. A separate synthetic egui check fed a visible unfocused chat 200 characters and immediate completion. It painted 20 additional characters per update for ten updates, then scheduled no further paints.
+- **Published.** Both [v0.10.0-beta.3](https://github.com/secure-code-jpg/Local-llm-rust/releases/tag/v0.10.0-beta.3) assets matched the checked build after public download. The [optional cache comparison](docs/TESTING.md#optional-intel-cache-comparison) uses the official tool at the pinned engine revision. Verified the upstream archive digest, version and flag support. Physical Intel measurements remain open.
+- **Next.** Review pacing on a physical display during ordinary chat and online Lucy answers. A genuine pause in model output can still leave a gap.
 
 ## Steps 07, 08 and 10 · Follow-up latency and shared memory
 

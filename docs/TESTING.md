@@ -141,4 +141,38 @@ Step 10 covers G1–G3 below and the [P1–P3 measurements](#performance-and-rel
 
 - [ ] **G1 · Placement and activity.** Start on CPU, then unload and enable **Try Intel integrated graphics (Vulkan)** in Settings. Confirm the Intel Vulkan label, nonzero GPU layer count and 2048-token context. Correlate generation with activity from the worker in an Intel GPU monitor. Check that no software renderer is selected. Confirm the window stays responsive, Esc stops output and Unload ends GPU activity.
 - [ ] **G2 · Constrained run.** In an isolated test session use a memory limit that forces a smaller fit or refusal. Observe the worker sequence. Require exit before each replacement, at most one smaller Vulkan attempt and at most one CPU attempt. Keep the same model and context. Check missing or unsupported GPU operations and device loss during a reply. The chat must survive without automatic replay. Verify a fresh request on CPU.
-- [ ] **G3 · Matched comparison.** Use a fresh chat, the same preset and the same short synthetic prompt on both backends. Compare answer quality, stop behavior, cold load, warm time to first token, throughput and peak shared RAM using P3. Keep CPU as the default until measurements favor Vulkan.
+- [ ] **G3 · Matched comparison.** Use a fresh chat, the same preset and the same short synthetic prompt on both backends. Compare answer quality, stop behavior, cold load, warm time to first token, throughput and peak shared RAM using P3. Record the actual placement separately from the Intel Vulkan preference.
+
+### Optional Intel cache comparison
+
+Use this only to compare key cache formats for Medium on Intel Vulkan. The Flatpak ships the inference workers without `llama-bench`. The commands download the [upstream Vulkan tools](https://github.com/ggml-org/llama.cpp/releases/tag/b13368) built from the same llama.cpp commit as beta 3. They check both digests and use a temporary offline Flatpak sandbox with GPU access and read-only mounts for the tools and that model file. This is a separate benchmark. It does not change Local LLM or install host packages.
+
+Close Local LLM first so both processes do not compete for shared RAM. Use a consistent power source, preferably plugged in. Run in Bash with Medium already downloaded.
+
+```bash
+(
+  set -euo pipefail
+  model="$HOME/.var/app/io.github.secure_code_jpg.LocalLlm/data/models/Qwen3.5-4B-Q4_K_M.gguf"
+  test -f "$model" && test ! -L "$model" || { echo "Missing regular Medium model file"; exit 1; }
+  echo "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4  $model" | sha256sum --check
+  work=$(mktemp -d "$HOME/.cache/llama-bench.XXXXXXXX")
+  trap 'rm -rf -- "$work"' EXIT
+  cd "$work"
+  curl -q -fLsS --proto '=https' --proto-redir '=https' --max-time 180 \
+    https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-ubuntu-vulkan-x64.tar.gz -o tools.tar.gz
+  echo 'cf3808175fe69d93f2b5283a9585638603cb61a7b4e6bb7e03fc2f8994ebddd5  tools.tar.gz' | sha256sum --check
+  tar -xzf tools.tar.gz
+  dir="$work/llama-b13368"
+  bench=(flatpak run --sandbox --unshare=network --device=dri
+         --filesystem="$dir:ro" --filesystem="$model:ro"
+         --command="$dir/llama-bench" org.freedesktop.Platform//26.08)
+  devices=$("${bench[@]}" --list-devices)
+  printf '%s\n' "$devices"
+  gpu=$(awk '/^ *Vulkan[0-9]+:.*Intel/ {sub(/:$/, "", $1); print $1; exit}' <<< "$devices")
+  [[ $gpu =~ ^Vulkan[0-9]+$ ]] || { echo "No Intel Vulkan device detected"; exit 1; }
+  "${bench[@]}" --offline -m "$model" -dev "$gpu" -ngl 99 -t 8 -r 3 \
+    -p 0 -n 128 -d 2048 -b 256 -ub 256 -fa auto -ctk f16,q8_0 -ctv f16
+)
+```
+
+Compare the two `t/s` values and the reported variation. This generates 128 synthetic tokens at depth 2,048 with F16 values. The app uses F16 keys and values. A small difference within the variation is inconclusive. This test excludes the chat UI and cannot diagnose frame pacing.
