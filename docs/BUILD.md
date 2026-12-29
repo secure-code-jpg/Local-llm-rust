@@ -96,7 +96,9 @@ To remove **all** app data including downloaded models, use `flatpak uninstall -
 
 ## Dependency and permission scope
 
-The UI uses eframe 0.38.1 (MIT OR Apache-2.0), which supplies the window, egui and OpenGL rendering. Default features are off. Only `wayland`, `glow` and `default_fonts` are enabled. The check script rejects X11 and wgpu in the active Linux dependency tree. Cargo also locks packages for inactive features and other targets.
+The UI uses eframe 0.38.1 (MIT OR Apache-2.0), which supplies the window, egui and OpenGL rendering. Its only enabled features are `wayland`, `glow` and `default_fonts`. The UI pins the same egui-winit 0.38.1 (MIT OR Apache-2.0) as eframe to enable just its `smithay-clipboard` feature. Cargo combines the two feature sets. This gives egui native text transfers through the existing Wayland connection using smithay-clipboard 0.7.3 (MIT). The full `clipboard` feature would also enable arboard and X11.
+
+The check script rejects X11 and wgpu in the active Linux dependency tree. Cargo also locks packages for inactive features and other targets.
 
 The supervisor uses gio 0.22.11 (MIT) for the filtered D-Bus connection and Unix file descriptors. The shared Linux adapter uses libseccomp 0.4.0 (Apache-2.0 OR MIT) and libc 0.2.191 (Apache-2.0 OR MIT) for filters, descriptor checks and syscall probes. The 26.08 SDK includes GLib 2.88.3 and libseccomp 2.6.2. There is no daemon or inference library.
 

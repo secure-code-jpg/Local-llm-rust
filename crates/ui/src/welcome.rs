@@ -501,6 +501,27 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+        // Bound paste events before egui clones them. The draft is our largest text field.
+        for event in &mut input.events {
+            if let egui::Event::Paste(text) | egui::Event::MiddleClickPaste { text, .. } = event
+                && text.len() > LIMIT
+                && let Some((end, _)) = text.char_indices().nth(LIMIT)
+            {
+                text.truncate(end);
+                text.shrink_to_fit();
+            }
+        }
+    }
+
+    fn output_hook(&mut self, _: &egui::Context, output: &mut egui::FullOutput) {
+        // Keep highlights out of Wayland PRIMARY. Explicit copy and cut use CopyText.
+        output
+            .platform_output
+            .commands
+            .retain(|cmd| !matches!(cmd, egui::OutputCommand::TextSelectionSettled(_)));
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         let (focus, hidden) = ctx.input(|i| {
             let v = i.viewport();
