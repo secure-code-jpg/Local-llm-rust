@@ -2,6 +2,11 @@
 
 **4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. Intel Vulkan is preferred by default with CPU fallback. Physical hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Chat requires an installed model. Keyboard and idle behavior on Sway still need confirmation.
 
+## Step 13 · Local LLM 1.0
+
+- **Release preparation.** Set the workspace version to 1.0.0 and the Flatpak release to 1.0. Updated the installation commands for the regular app and the optional Intel NPU beta. The clipboard change uses the existing Wayland grant.
+- **Open checks.** No tests were requested for this release. Step 04 still needs live clipboard verification. Steps 10 and 14 remain open for physical Intel hardware, including the full desktop review. The next action is the Sway clipboard check below.
+
 ## Step 04 · Wayland text clipboard
 
 - **In progress.** Enabled native copy, cut and paste through the UI's existing Wayland connection. Only explicit copy or cut exports text. Paste events are capped at the draft's character limit before egui duplicates them. The backend still reads the source text before the cap applies.

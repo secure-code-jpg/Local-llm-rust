@@ -160,7 +160,7 @@ dependencies = [
 
 [[package]]
 name = "bindings"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "bindgen",
 ]
@@ -712,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "engine-sys"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "local-llm-core",
 ]
@@ -1395,7 +1395,7 @@ dependencies = [
 
 [[package]]
 name = "inference"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "engine-sys",
  "local-llm-core",
@@ -1598,7 +1598,7 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "local-llm"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "eframe",
  "egui-winit",
@@ -1608,7 +1608,7 @@ dependencies = [
 
 [[package]]
 name = "local-llm-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1617,7 +1617,7 @@ dependencies = [
 
 [[package]]
 name = "local-llm-npu"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "local-llm-core",
  "rustix 1.1.6",
@@ -2560,7 +2560,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "sandbox"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "libc",
  "libseccomp",
@@ -2806,7 +2806,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "storage"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "local-llm-core",
  "rustix 1.1.6",
@@ -2824,7 +2824,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "supervisor"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "gio",
  "local-llm-core",
@@ -3040,7 +3040,7 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "transfer"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "local-llm-core",
  "pyo3",

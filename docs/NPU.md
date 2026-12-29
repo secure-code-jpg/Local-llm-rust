@@ -6,13 +6,13 @@ The optional Linux x86-64 companion targets an Intel NPU around 50 TOPS. The reg
 
 Use current Linux with the Intel ivpu kernel driver, firmware, user access to `/dev/accel/accel0`, the [Level Zero loader and Intel NPU user-mode driver](https://github.com/intel/linux-npu-driver/releases), bubblewrap with unprivileged namespaces, libseccomp, libgomp and libstdc++. Driver installation depends on your distribution. The runtime ships with the companion. Keep OS protections enabled. If your policy blocks bubblewrap, the companion will refuse to run.
 
-Download the matching Flatpak, Intel NPU archive and both checksum files from the same GitHub beta. Close Local LLM. Run these commands in a fresh download directory.
+Download the matching Flatpak, Intel NPU archive and both checksum files from [Local LLM 1.0](https://github.com/secure-code-jpg/Local-llm-rust/releases/tag/v1.0). Close Local LLM. Run these commands in a fresh download directory.
 
 ```bash
-sha256sum -c LocalLlm-0.10.0-beta.4.sha256 &&
-sha256sum -c LocalLlm-Intel-NPU-0.10.0-beta.4.sha256 &&
-flatpak install --user --reinstall --bundle ./LocalLlm-0.10.0-beta.4.flatpak &&
-tar -xzf LocalLlm-Intel-NPU-0.10.0-beta.4.tar.gz &&
+sha256sum -c LocalLlm-1.0.sha256 &&
+sha256sum -c LocalLlm-Intel-NPU-1.0.sha256 &&
+flatpak install --user --reinstall --bundle ./LocalLlm-1.0.flatpak &&
+tar -xzf LocalLlm-Intel-NPU-1.0.tar.gz &&
 ./local-llm-npu/install.sh
 ```
 

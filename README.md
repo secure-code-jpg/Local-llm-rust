@@ -2,19 +2,21 @@
 
 Local LLM is a Wayland-only Flatpak for Linux. It uses Rust and egui for the interface and llama.cpp in a separate offline worker. The default is Intel integrated graphics via Vulkan with automatic CPU fallback. Physical GPU performance remains unverified.
 
-**Development preview.** No model weights are bundled. The installed Fast model has [answered offline, stopped and unloaded](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949). The [installed Search and Large check](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52113726569) confirmed a local search result, visible text from both models, a completed Large answer and clean unloads. Medium, full desktop behavior and Intel graphics still need [verification](PROGRESS.md). Chat stays in memory. Sending a message with **Search** selected uses the web when online.
+**Local LLM 1.0** includes the Wayland text clipboard. No model weights are bundled. Chat stays in memory. Sending a message with **Search** selected uses the web when online.
+
+Earlier builds completed [Fast offline chat](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/50749815949) and [Search and Large checks](https://github.com/secure-code-jpg/Local-llm-rust/actions/runs/52113726569). The 1.0 clipboard, Medium, full desktop behavior and physical Intel graphics still need [verification](PROGRESS.md).
 
 ## Optional Intel AI Boost
 
 The [NPU companion](docs/NPU.md) adds offline Fast or Medium chat and a separate opt-in agent for short text files. The agent sleeps between changes and can create new text reports only in an approved results folder. The Flatpak keeps its existing permissions. Physical NPU tests are pending.
 
-## Install the latest beta
+## Install Local LLM 1.0
 
-Download the Flatpak and checksum from [v0.10.0-beta.4](https://github.com/secure-code-jpg/Local-llm-rust/releases/tag/v0.10.0-beta.4). For Intel AI Boost, also download the companion archive and its separate checksum, then follow the [NPU instructions](docs/NPU.md). For the regular app, close Local LLM and run these commands in the download folder.
+Download the Flatpak and checksum from [v1.0](https://github.com/secure-code-jpg/Local-llm-rust/releases/tag/v1.0). For Intel AI Boost, also download the companion archive and its separate checksum, then follow the [NPU instructions](docs/NPU.md). For the regular app, close Local LLM and run these commands in the download folder.
 
 ```sh
-sha256sum --check LocalLlm-0.10.0-beta.4.sha256 &&
-flatpak install --user --reinstall --bundle ./LocalLlm-0.10.0-beta.4.flatpak &&
+sha256sum --check LocalLlm-1.0.sha256 &&
+flatpak install --user --reinstall --bundle ./LocalLlm-1.0.flatpak &&
 flatpak run --user io.github.secure_code_jpg.LocalLlm
 ```
 
