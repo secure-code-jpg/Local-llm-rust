@@ -1,4 +1,7 @@
-use crate::{downloads::NAMES, live::Session};
+use crate::{
+    downloads::NAMES,
+    live::{MAX_TURNS, Session},
+};
 use eframe::egui::{
     self, Button, Color32, Frame, Key, Modifiers, RichText, ScrollArea, TextEdit, Ui,
 };
@@ -76,12 +79,82 @@ impl Prefs {
     }
 }
 
+#[derive(Default)]
+struct HistoryLayout {
+    width: f32,
+    scale: f32,
+    heights: [f32; MAX_TURNS],
+}
+
+impl HistoryLayout {
+    fn show(&mut self, ui: &mut Ui, s: &Session, frame: Option<usize>) {
+        let width = ui.available_width();
+        let scale = ui.pixels_per_point();
+        if self.width != width || self.scale != scale {
+            self.width = width;
+            self.scale = scale;
+            self.heights.fill(0.0);
+        }
+
+        for (i, (question, answer)) in s.turns.iter().enumerate() {
+            // The newest reply can grow, and empty replies show the live status.
+            let latest = i + 1 == s.turns.len();
+            let stable = !latest && !answer.is_empty();
+            let height = self.heights[i];
+            if stable && height > 0.0 {
+                let rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width, height));
+                if !ui.is_rect_visible(rect) {
+                    // Like push_id, consume one widget ID and the usual item spacing.
+                    ui.advance_cursor_after_rect(rect);
+                    continue;
+                }
+            }
+            let turn = ui.push_id(i, |ui| {
+                let shown = frame.filter(|_| latest);
+                let answer = shown.map_or(answer.as_str(), |end| &answer[..end]);
+                ui.add_space(12.0);
+                ui.label(RichText::new("You").strong().color(MUTED));
+                ui.add(egui::Label::new(question.as_str()).wrap().selectable(true));
+                ui.add_space(6.0);
+                // Keep the growing answer at the bottom of the viewport.
+                if let Some(hits) = s.cpu.web.sources_for(i) {
+                    ui.strong("Sources");
+                    for hit in hits {
+                        ui.add(egui::Label::new(hit.label.as_str()).wrap());
+                        ui.add(egui::Label::new(hit.url.as_str()).wrap().selectable(true));
+                    }
+                }
+                ui.label(RichText::new("Local LLM").strong().color(MINT));
+                ui.add(
+                    egui::Label::new(if answer.is_empty() {
+                        s.status()
+                    } else {
+                        answer
+                    })
+                    .wrap()
+                    .selectable(true),
+                );
+                if shown.is_none()
+                    && let Some(line) = &s.performance[i]
+                {
+                    ui.label(RichText::new(line.as_str()).size(13.0).color(MUTED));
+                }
+                ui.separator();
+            });
+            if stable {
+                self.heights[i] = turn.response.rect.height();
+            }
+        }
+    }
+}
+
 type Shared = Arc<Mutex<Session>>;
 pub struct App {
     session: Shared,
     start: Instant,
     tab: usize,
     draft: String,
+    history: HistoryLayout,
     prefs: Prefs,
     confirm: bool,
     focus_editor: bool,
@@ -102,6 +175,7 @@ impl App {
             start,
             tab: 0,
             draft: String::new(),
+            history: HistoryLayout::default(),
             prefs: Prefs::default(),
             confirm: false,
             focus_editor: false,
@@ -165,6 +239,7 @@ impl App {
                 ui.label("Discard this chat and draft?");
                 if ui.button("Discard").clicked() {
                     s.clear();
+                    self.history = HistoryLayout::default();
                     self.draft.clear();
                     self.confirm = false;
                     self.focus_editor = true;
@@ -256,7 +331,7 @@ impl App {
                     }
                     hint(
                         ui,
-                        if s.turns.len() >= 32 {
+                        if s.turns.len() >= MAX_TURNS {
                             "Chat full. Start a new chat."
                         } else if self.draft.len() > LIMIT {
                             "Shorten to 4,096 bytes."
@@ -294,38 +369,7 @@ impl App {
                 if let Some((_, delay)) = frame {
                     ui.ctx().request_repaint_after(delay);
                 }
-                for (i, (question, answer)) in s.turns.iter().enumerate() {
-                    let shown = frame.filter(|_| i + 1 == s.turns.len());
-                    let answer = shown.map_or(answer.as_str(), |(end, _)| &answer[..end]);
-                    ui.add_space(12.0);
-                    ui.label(RichText::new("You").strong().color(MUTED));
-                    ui.add(egui::Label::new(question.as_str()).wrap().selectable(true));
-                    ui.add_space(6.0);
-                    // Keep the growing answer at the bottom of the viewport.
-                    if let Some(hits) = s.cpu.web.sources_for(i) {
-                        ui.strong("Sources");
-                        for hit in hits {
-                            ui.add(egui::Label::new(hit.label.as_str()).wrap());
-                            ui.add(egui::Label::new(hit.url.as_str()).wrap().selectable(true));
-                        }
-                    }
-                    ui.label(RichText::new("Local LLM").strong().color(MINT));
-                    ui.add(
-                        egui::Label::new(if answer.is_empty() {
-                            s.status()
-                        } else {
-                            answer
-                        })
-                        .wrap()
-                        .selectable(true),
-                    );
-                    if shown.is_none()
-                        && let Some(line) = &s.performance[i]
-                    {
-                        ui.label(RichText::new(line.as_str()).size(13.0).color(MUTED));
-                    }
-                    ui.separator();
-                }
+                self.history.show(ui, s, frame.map(|(end, _)| end));
             });
     }
     fn models(&mut self, ui: &mut Ui, s: &mut Session, now: Duration) {

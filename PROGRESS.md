@@ -2,6 +2,12 @@
 
 **4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. Intel Vulkan is preferred by default with CPU fallback. Physical hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Chat requires an installed model. Keyboard and idle behavior on Sway still need confirmation.
 
+## Steps 04 and 07 · Chat layout and token handling
+
+- **In progress.** Reuse measured heights for completed turns outside the viewport. Clear the measurements on resize, display scale changes or chat deletion. Skip repeated character counts while displaying a burst. Borrow ordinary token pieces and buffer only split tags or UTF-8 sequences. Skip both token reversals when there is no history.
+- **Checked.** Formatting, the UI build, strict UI and core Clippy and 20 UI and core tests passed. The Rust inference library passed standalone Clippy and three tests without native bindings. In a synthetic 12-turn chat, sampled updates laid out two turns at the bottom and three while scrolled up. The previous UI laid out all 12. Visible answers kept the same positions after resizing and scrolling.
+- **Next.** Check streaming, scrolling and text selection in a rebuilt Wayland Flatpak with an installed model. Native inference and desktop behavior remain unverified for this change.
+
 ## Step 13 · Local LLM 1.0
 
 - **Release preparation.** Set the workspace version to 1.0.0 and the Flatpak release to 1.0. Updated the installation commands for the regular app and the optional Intel NPU beta. The clipboard change uses the existing Wayland grant.

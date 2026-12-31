@@ -72,6 +72,9 @@ pub fn prompt<T>(
             trimmed = true;
             break;
         };
+        if history.is_empty() {
+            return Ok((n, false));
+        }
         rest[..n].reverse();
         used += n;
     }
@@ -107,25 +110,40 @@ impl Visible {
     pub fn push(
         &mut self,
         piece: &[u8],
-        mut emit: impl FnMut(&str) -> Result<(), Finish>,
+        emit: impl FnMut(&str) -> Result<(), Finish>,
     ) -> Result<(), Finish> {
         if piece.len() > 4096 {
             return Err(Finish::InvalidText);
         }
-        self.pending.extend_from_slice(piece);
-        let mut data = &self.pending[..];
+        // Borrow ordinary pieces directly. Only a split tag or scalar needs storage.
+        if self.pending.is_empty() {
+            let tail = Self::filter(piece, &mut self.hidden, emit)?;
+            self.pending.extend_from_slice(tail);
+        } else {
+            self.pending.extend_from_slice(piece);
+            let tail = Self::filter(&self.pending, &mut self.hidden, emit)?;
+            self.pending.drain(..self.pending.len() - tail.len());
+        }
+        Ok(())
+    }
+
+    fn filter<'a>(
+        mut data: &'a [u8],
+        hidden: &mut bool,
+        mut emit: impl FnMut(&str) -> Result<(), Finish>,
+    ) -> Result<&'a [u8], Finish> {
         while !data.is_empty() {
             if let Some(rest) = data.strip_prefix(b"<think>") {
-                if self.hidden {
+                if *hidden {
                     return Err(Finish::InvalidText);
                 }
-                self.hidden = true;
+                *hidden = true;
                 data = rest;
             } else if let Some(rest) = data.strip_prefix(b"</think>") {
-                if !self.hidden {
+                if !*hidden {
                     return Err(Finish::InvalidText);
                 }
-                self.hidden = false;
+                *hidden = false;
                 data = rest;
             } else if data.starts_with(b"<|") {
                 return Err(Finish::InvalidText);
@@ -136,7 +154,7 @@ impl Visible {
                     .iter()
                     .position(|&c| c == b'<')
                     .map_or(data.len(), |n| n + 1);
-                if !self.hidden {
+                if !*hidden {
                     let bytes = &data[..end];
                     match str::from_utf8(bytes) {
                         Ok(text) => emit(text)?,
@@ -157,8 +175,7 @@ impl Visible {
                 data = &data[end..];
             }
         }
-        self.pending.drain(..self.pending.len() - data.len());
-        Ok(())
+        Ok(data)
     }
 
     pub fn complete(&self) -> bool {
@@ -182,6 +199,11 @@ mod tests {
                 Some(s.len())
             };
             let mode = artifact(model).thinking;
+            assert_eq!(
+                prompt(&mut buf, mode, "x", &[], encode)?,
+                (expected.len(), false)
+            );
+            assert_eq!(buf, expected.as_bytes());
             let (_, trimmed) = prompt(&mut buf, mode, "x", &[("q".into(), "a".into())], encode)?;
             assert!(trimmed);
             assert_eq!(buf, expected.as_bytes());
@@ -213,6 +235,11 @@ mod tests {
     fn split_hidden_and_utf8() -> Result<(), Finish> {
         let mut out = String::new();
         let mut visible = Visible::new(Thinking::ModelDefault);
+        visible.push(b"hello ", |s| {
+            out.push_str(s);
+            Ok(())
+        })?;
+        assert_eq!(visible.pending.capacity(), 0);
         for b in "<think>secret</think>🌍".as_bytes() {
             visible.push(&[*b], |s| {
                 out.push_str(s);
@@ -220,7 +247,8 @@ mod tests {
             })?;
         }
         assert!(visible.complete());
-        assert_eq!(out, "🌍");
+        assert_eq!(out, "hello 🌍");
+        assert_eq!(visible.push(b"<|", |_| Ok(())), Err(Finish::InvalidText));
         Ok(())
     }
 }
