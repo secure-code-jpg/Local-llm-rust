@@ -51,6 +51,9 @@ The supervisor checks length and SHA-256 before publication. After restarting, *
 - **Ctrl+1** opens Chat and focuses the draft. With a model installed, Enter sends, Shift+Enter adds a line and Esc stops a reply.
 - **Ctrl+2** opens Models. If the selected model is missing or partially downloaded, Chat keeps your draft until you choose an installed model and send it.
 - **Ctrl+3** opens Settings. Locking offline cancels active transfers. Editing the search endpoint never contacts a server.
+- In builds with scrolling selection, drag toward the top or bottom edge of the chat to scroll while selecting. You can also hold the left mouse button and use the wheel. The selection stays in place when its start scrolls offscreen.
+- Click chat text, then hold **Shift** and use the arrows or **Page Up** and **Page Down** to extend the selection. **Ctrl+Shift+Home** and **Ctrl+Shift+End** extend it to the start or end of the chat.
+- **Ctrl+A** selects the whole conversation when chat text has focus, including replies and sources outside the window. In the draft it selects only the draft.
 - **Ctrl+C** copies selected text from a question, reply or draft to the Wayland clipboard. **Ctrl+V** pastes into the focused text field and **Ctrl+X** cuts editable text. Highlighting text alone leaves Wayland’s primary selection unchanged.
 
 ## Intel integrated graphics

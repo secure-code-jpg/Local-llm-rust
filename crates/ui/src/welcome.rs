@@ -1,3 +1,6 @@
+#[path = "history.rs"]
+mod history;
+
 use crate::{
     downloads::NAMES,
     live::{MAX_TURNS, Session},
@@ -5,6 +8,7 @@ use crate::{
 use eframe::egui::{
     self, Button, Color32, Frame, Key, Modifiers, RichText, ScrollArea, TextEdit, Ui,
 };
+use history::HistoryLayout;
 use local_llm_core::{
     Action, Model,
     cpu::QUESTION as LIMIT,
@@ -74,75 +78,6 @@ impl Prefs {
             Provider::Custom => {
                 let raw = self.endpoint.as_str();
                 (raw != search::LOCAL && search::endpoint(raw).is_some()).then_some(raw)
-            }
-        }
-    }
-}
-
-#[derive(Default)]
-struct HistoryLayout {
-    width: f32,
-    scale: f32,
-    heights: [f32; MAX_TURNS],
-}
-
-impl HistoryLayout {
-    fn show(&mut self, ui: &mut Ui, s: &Session, frame: Option<usize>) {
-        let width = ui.available_width();
-        let scale = ui.pixels_per_point();
-        if self.width != width || self.scale != scale {
-            self.width = width;
-            self.scale = scale;
-            self.heights.fill(0.0);
-        }
-
-        for (i, (question, answer)) in s.turns.iter().enumerate() {
-            // The newest reply can grow, and empty replies show the live status.
-            let latest = i + 1 == s.turns.len();
-            let stable = !latest && !answer.is_empty();
-            let height = self.heights[i];
-            if stable && height > 0.0 {
-                let rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width, height));
-                if !ui.is_rect_visible(rect) {
-                    // Like push_id, consume one widget ID and the usual item spacing.
-                    ui.advance_cursor_after_rect(rect);
-                    continue;
-                }
-            }
-            let turn = ui.push_id(i, |ui| {
-                let shown = frame.filter(|_| latest);
-                let answer = shown.map_or(answer.as_str(), |end| &answer[..end]);
-                ui.add_space(12.0);
-                ui.label(RichText::new("You").strong().color(MUTED));
-                ui.add(egui::Label::new(question.as_str()).wrap().selectable(true));
-                ui.add_space(6.0);
-                // Keep the growing answer at the bottom of the viewport.
-                if let Some(hits) = s.cpu.web.sources_for(i) {
-                    ui.strong("Sources");
-                    for hit in hits {
-                        ui.add(egui::Label::new(hit.label.as_str()).wrap());
-                        ui.add(egui::Label::new(hit.url.as_str()).wrap().selectable(true));
-                    }
-                }
-                ui.label(RichText::new("Local LLM").strong().color(MINT));
-                ui.add(
-                    egui::Label::new(if answer.is_empty() {
-                        s.status()
-                    } else {
-                        answer
-                    })
-                    .wrap()
-                    .selectable(true),
-                );
-                if shown.is_none()
-                    && let Some(line) = &s.performance[i]
-                {
-                    ui.label(RichText::new(line.as_str()).size(13.0).color(MUTED));
-                }
-                ui.separator();
-            });
-            if stable {
-                self.heights[i] = turn.response.rect.height();
             }
         }
     }
@@ -346,7 +281,8 @@ impl App {
                 });
             });
         ScrollArea::vertical()
-            .stick_to_bottom(true)
+            .animated(false)
+            .stick_to_bottom(!self.history.dragging())
             .id_salt("conversation")
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());

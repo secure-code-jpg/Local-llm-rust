@@ -2,6 +2,12 @@
 
 **4 of 14 steps verified.** Step 13 adds candidate packaging and lifecycle checks. Step 12 passed the installed Fast and headless checks. The full desktop review is open. Step 10 remains deferred and Step 14 repeats all Step 12 checks with Intel Vulkan. Intel Vulkan is preferred by default with CPU fallback. Physical hardware validation is pending. The installed CPU worker answered offline using the verified Fast model. Chat requires an installed model. Keyboard and idle behavior on Sway still need confirmation.
 
+## Step 04 · Select and copy across a scrolling chat
+
+- **In progress.** Keep both ends of a selection as character positions across messages. Drag near either edge, use the wheel with the mouse held down or extend with Shift and navigation keys. Ctrl+A follows focus. Copy reads the selected chat text, including sources and the displayed prefix of a streaming reply. Draft text stays separate.
+- **Checked.** Formatting, strict UI Clippy, the UI build and all 10 UI tests passed. A synthetic egui test dragged both ways through five turns and copied Unicode text from offscreen messages. It also checked keyboard extension, select-all and explicit copy. A separate synthetic check of the full chat view verified wheel selection with a stationary pointer and separate chat and draft shortcuts.
+- **Next.** In a rebuilt Wayland Flatpak, select across a long reply on Sway, release outside the chat and paste into a separate editor. Native clipboard behavior remains unverified for this change.
+
 ## Steps 04 and 07 · Chat layout and token handling
 
 - **In progress.** Reuse measured heights for completed turns outside the viewport. Clear the measurements on resize, display scale changes or chat deletion. Skip repeated character counts while displaying a burst. Borrow ordinary token pieces and buffer only split tags or UTF-8 sequences. Skip both token reversals when there is no history.
