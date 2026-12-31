@@ -19,6 +19,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub const MAX_TURNS: usize = 32;
+
 // Format once on completion, never while painting or building model history.
 fn performance(t: local_llm_core::cpu::Timing) -> String {
     use std::fmt::Write;
@@ -64,7 +66,7 @@ pub struct Cpu {
     stopping: bool,
     closing: bool,
     pub blocked: bool,
-    complete: [bool; 32],
+    complete: [bool; MAX_TURNS],
     pub vulkan: bool,
     pub requested_vulkan: bool,
     pub placement: Option<Placement>,
@@ -172,7 +174,7 @@ pub struct Session {
     core: State,
     pub loaded: Option<usize>,
     pub turns: Vec<(String, String)>,
-    pub performance: [Option<String>; 32],
+    pub performance: [Option<String>; MAX_TURNS],
     background: bool,
     hidden: bool,
     chat_visible: bool,
@@ -199,7 +201,7 @@ impl Session {
                 stopping: false,
                 closing: false,
                 blocked: false,
-                complete: [false; 32],
+                complete: [false; MAX_TURNS],
             },
             note: "".into(),
             core: State::new(false),
@@ -276,7 +278,7 @@ impl Session {
         !self.busy()
             && !self.downloads.busy()
             && self.downloads.installed(self.selected)
-            && self.turns.len() < 32
+            && self.turns.len() < MAX_TURNS
             && draft.len() <= QUESTION
             && !draft.trim().is_empty()
     }

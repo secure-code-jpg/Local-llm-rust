@@ -1,10 +1,11 @@
-//! One byte offset into the live answer. Never queue, sleep or pace inference.
+//! Track the displayed prefix of the live answer. Never queue, sleep or pace inference.
 use std::time::Duration;
 
 const FRAME: Duration = Duration::from_millis(25);
 
 pub(super) struct Reveal {
     shown: usize,
+    measured: usize,
     next: Duration,
     stride: usize,
 }
@@ -13,6 +14,7 @@ impl Reveal {
     pub fn new(shown: usize, now: Duration) -> Self {
         Self {
             shown,
+            measured: shown,
             next: now,
             stride: 1,
         }
@@ -27,7 +29,13 @@ impl Reveal {
         if self.next > now {
             return (self.shown, Some(self.next - now));
         }
-        self.stride = self.stride.max(rest.chars().count().div_ceil(10));
+        // The answer only grows. A shrinking remainder cannot increase the stride.
+        if text.len() != self.measured {
+            self.measured = text.len();
+            if rest.len().div_ceil(10) > self.stride {
+                self.stride = self.stride.max(rest.chars().count().div_ceil(10));
+            }
+        }
         let mut chars = rest.chars();
         for _ in 0..self.stride {
             match chars.next() {
